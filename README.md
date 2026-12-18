@@ -1,6 +1,13 @@
-# moose · windows preview 0.4.2
+# moose · preview 0.5.0
 
 moose is a local-first study library. record a class, import a youtube video or bring in an audio or video file. the reader keeps audio, timestamped text, study markers and briefs together. the [desktop handoff](desktop-backend.md) documents native commands, media handling, provider settings and storage limits.
+
+## new in 0.5.0
+
+- **live tutor streaming & thought disclosure**: sending a question shows your message bubble right away, streams OpenRouter SSE tokens and live steps/reasoning into the conversation (with JSON fallback and a fast-typing reveal), adds a **stop** button to cancel generation, and provides a collapsible dropdown for the tutor's train of thought and steps.
+- **compressed drive backups**: study text is gzip-compressed before aes-256-gcm encryption, supporting up to 2 mib compressed (up to 16 mib raw study text) while staying compatible with older uncompressed backups and existing apps script deployments.
+- **android companion readiness**: adds an encrypted local device vault (`src-tauri/src/vault.rs`) so api keys and drive pairing persist across restarts on android, adapts today, import, and settings for mobile companion use, and adds optional release apk signing to `.github/workflows/android.yml`.
+- **today quick edit & fox banner**: edit any subject directly from the today **record under** dropdown, plus a clean fox banner refinement.
 
 ## new in 0.4.2
 
@@ -18,7 +25,7 @@ moose is a local-first study library. record a class, import a youtube video or 
 - a matching caption track defaults to free captions. otherwise audio only is selected. deepgram nova-3 sends audio to the provider and uses api credit. multilingual speech recognition is available with deepgram. for youtube captions, select one language. only select material you have permission to use.
 - youtube requires yt-dlp. both import paths require ffmpeg. the import sheet lists missing tools and their winget commands. existing recordings play without those tools. **save audio** exports a separate ogg opus or wav copy.
 - **settings → api keys** manages deepgram and openrouter credentials in windows credential manager. the tutor can send selected study text to openrouter. local storage, listening and reading work without a provider key.
-- **saved locally** reports a successful write to sqlite. local audio and study text are unencrypted. follow [the drive setup guide](bridge/README.md) for optional manual encrypted backups. these contain study text up to 2 mib, including saved youtube metadata. audio, credentials and the original file paths are excluded. restoring replaces study material after review and keeps one local undo copy.
+- **saved locally** reports a successful write to sqlite. local audio and study text are unencrypted. follow [the drive setup guide](bridge/README.md) for optional manual encrypted backups. these contain study text up to 2 mib compressed (up to 16 mib raw), including saved youtube metadata. audio, credentials and the original file paths are excluded. restoring replaces study material after review and keeps one local undo copy.
 
 ## local development
 
@@ -46,7 +53,7 @@ the executable is `src-tauri/target/release/moose.exe`. find the installer under
 
 ### android
 
-`.github/workflows/android.yml` describes a preview build for a 64-bit arm phone. it runs on a manual trigger or a push to main once the source is on github. it generates the tauri android project, copies the approved adaptive icons and uploads a debug apk as a workflow artifact. no release signing key is configured. a new runner may use a different debug certificate, so keep important data off preview builds. the workflow has not run. linux and android remain unverified.
+`.github/workflows/android.yml` builds a preview apk for 64-bit arm phones on a manual trigger or push to `main`. it generates the tauri android project, copies the approved adaptive icons, and uploads an arm64 debug apk (`moose-android-arm64-preview`). android now stores api keys and drive pairing in an encrypted local app vault (`src-tauri/src/vault.rs`) and adapts today, import, and settings for companion mode (sync, reader, and tutor). if `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD` secrets are configured in github actions, the workflow also builds, zipaligns, and signs `moose-android-arm64-release.apk`. linux remains unverified.
 
 ### credits
 

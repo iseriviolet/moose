@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { isTauri } from '@tauri-apps/api/core'
 import { getCurrentWindow } from '@tauri-apps/api/window'
-import type { KeyStatus, Provider, RecordingStatus, Subject } from './contract'
+import type { AppCapabilities, KeyStatus, Provider, RecordingStatus, Subject } from './contract'
 import { desktopLibrary, finishSession, optionsFor, recoverSession, withTranscript } from './desktop'
 import { defaultLanguage, startSession, type Library } from './model'
-import { library, problem, providerKeys, recorder, type Study } from './native'
+import { appCapabilities, defaultCapabilities, library, problem, providerKeys, recorder, type Study } from './native'
 import { saveImport, type PendingImport } from './imports'
 
 type Update = (prev:Library) => Library
@@ -24,6 +24,7 @@ export function useWorkspace(initial: Library) {
   const replacing = useRef(false)
   const [issue, fail] = useState('')
   const [keys, setKeys] = useState<KeyStatus>()
+  const [caps, setCaps] = useState<AppCapabilities>(defaultCapabilities)
   const [keyError, keyIssue] = useState('')
   const [keyBusy, testing] = useState<Provider|'status'|null>('status')
   const [reports, display] = useState<Reports>({})
@@ -289,6 +290,9 @@ export function useWorkspace(initial: Library) {
     let stop:(()=>void)|undefined, close:(()=>void)|undefined
     void write(current()).catch(()=>{})
     checkKeys()
+    if (isTauri()) {
+      void appCapabilities().then(c => { if (active) setCaps(c) }).catch(() => {})
+    }
     void recorder.onProgress(s=>{if(active)progress(s)}).then(unlisten=>{
       if(!active) return unlisten()
       stop=unlisten
@@ -305,14 +309,14 @@ export function useWorkspace(initial: Library) {
         }
         try {await library.save(current())}
         catch(e) { saved(problem(e)) }
-      }).then(fn=>{if(active) close=fn; else fn()}).catch(e=>fail(problem(e)))
+      }).then(fn=>{if(active) close=fn; else fn()}).catch(()=>{})
     }
     return ()=>{active=false;generation.current++;stop?.();close?.()}
   },[])
   const orphans=Object.values(reports).filter(r=>r.state!=='finished' &&
     r.lectureId!==db.session?.lecture.id && !db.lectures.some(l=>l.id===r.lectureId))
   return {db,change,current,saveStatus,locked,revision,generation,issue,fail,restore,deleteLecture,hasCode,importing,insertImport,
-    keys,keyError,keyBusy,checkKeys,updateKeys,
+    caps,keys,keyError,keyBusy,checkKeys,updateKeys,
     capture:{reports,ready,recovery,recordError,command,draft,orphans,scan,start,manage,retry,recover,discardOrphan,refreshText}}
 }
 export type Workspace = ReturnType<typeof useWorkspace>

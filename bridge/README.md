@@ -29,7 +29,7 @@ google creates the [default cloud project](https://developers.google.com/apps-sc
 - choose **back up now** once. this creates a new private folder called `moose` and adds an encrypted file. an existing folder with that name is left alone.
 - choose **refresh → review**. check that the class and lecture counts match. **cancel** leaves the local library unchanged. refreshing and reviewing confirm that you can retrieve the backup.
 - on a second device, enter the same address and pairing code. choose **view backups → review → restore library** only when you want to replace its local study records. the last pre-restore library remains available through **review previous local copy**. restore is blocked during practice recordings.
-- back up current changes before moving between devices. copies do not merge. settings, api keys, unfinished recordings and audio stay local. each backup is limited to 2 mib of study text before encryption. the screen shows the newest 30 copies. the 300 gib budget counts bridge-created backup files in the dedicated folder. free drive space and google quotas may limit you sooner.
+- back up current changes before moving between devices. copies do not merge. settings, api keys, unfinished recordings and audio stay local. moose compresses study text with gzip before aes-256-gcm encryption, supporting up to 2 mib compressed (up to 16 mib of text, while remaining compatible with older uncompressed backups and existing script deployments). the screen shows the newest 30 copies. the 300 gib budget counts bridge-created backup files in the dedicated folder. free drive space and google quotas may limit you sooner.
 
 ## privacy and troubleshooting
 

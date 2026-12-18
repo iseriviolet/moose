@@ -1,11 +1,15 @@
 use crate::{
-    providers::{Api, Keys, Provider::OpenRouter},
+    providers::{Api, Keys, Provider::OpenRouter, StreamDelta},
     storage::{Library, Result},
 };
 use chrono::Local;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use tauri::State;
+use std::{
+    collections::HashMap,
+    sync::Mutex,
+};
+use tauri::{Emitter, State};
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -16,6 +20,49 @@ pub struct Question {
     subject_id: Option<String>,
     thread_id: Option<String>,
     at_sec: Option<f64>,
+    request_id: Option<String>,
+}
+
+#[derive(Default)]
+pub struct TutorCancel(Mutex<HashMap<String, tokio::sync::watch::Sender<bool>>>);
+
+struct CancelGuard<'a> {
+    map: &'a Mutex<HashMap<String, tokio::sync::watch::Sender<bool>>>,
+    id: String,
+}
+impl Drop for CancelGuard<'_> {
+    fn drop(&mut self) {
+        if let Ok(mut guard) = self.map.lock() {
+            guard.remove(&self.id);
+        }
+    }
+}
+impl TutorCancel {
+    fn register(&self, id: &str) -> (tokio::sync::watch::Receiver<bool>, CancelGuard<'_>) {
+        let (tx, rx) = tokio::sync::watch::channel(false);
+        if let Ok(mut guard) = self.0.lock() {
+            guard.insert(id.to_owned(), tx);
+        }
+        (
+            rx,
+            CancelGuard {
+                map: &self.0,
+                id: id.to_owned(),
+            },
+        )
+    }
+    pub fn cancel(&self, id: &str) {
+        if let Ok(guard) = self.0.lock()
+            && let Some(tx) = guard.get(id)
+        {
+            let _ = tx.send(true);
+        }
+    }
+}
+
+#[tauri::command]
+pub fn tutor_cancel(cancel: State<'_, TutorCancel>, request_id: String) {
+    cancel.cancel(request_id.trim());
 }
 fn short(s: &str, n: usize) -> String {
     s.chars().take(n).collect()
@@ -262,8 +309,205 @@ fn answer_with_meta(
     }
     out
 }
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum FilterMode {
+    Prose,
+    InTag(&'static str),
+    InVisualFence,
+}
+
+#[derive(Default)]
+struct FilterOutput {
+    reasoning: String,
+    content: String,
+    started_visual: bool,
+}
+
+struct StreamFilter {
+    mode: FilterMode,
+    buf: String,
+}
+
+impl Default for StreamFilter {
+    fn default() -> Self {
+        Self {
+            mode: FilterMode::Prose,
+            buf: String::new(),
+        }
+    }
+}
+
+impl StreamFilter {
+    fn find_visual_open(s: &str) -> Option<(usize, usize)> {
+        const TAG: &str = "moose-visual";
+        let mut offset = 0;
+        while let Some(pos) = s[offset..].find("```") {
+            let start = offset + pos;
+            let after = &s[start + 3..];
+            let spaces = after.bytes().take_while(|b| matches!(b, b' ' | b'\t')).count();
+            let rest = &after[spaces..];
+            if rest.len() > TAG.len()
+                && rest[..TAG.len()].eq_ignore_ascii_case(TAG)
+                && matches!(
+                    rest.as_bytes()[TAG.len()],
+                    b' ' | b'\t' | b'\r' | b'\n' | b'{'
+                )
+            {
+                return Some((start, start + 3 + spaces + TAG.len()));
+            }
+            offset = start + 3;
+        }
+        None
+    }
+
+    fn could_start_fence_prefix(tail: &str) -> bool {
+        if !tail.starts_with('`') {
+            return false;
+        }
+        if tail.len() < 3 {
+            return tail.bytes().all(|b| b == b'`');
+        }
+        let after = &tail[3..];
+        let spaces = after.bytes().take_while(|b| matches!(b, b' ' | b'\t')).count();
+        let rest = &after[spaces..];
+        if rest.is_empty() {
+            return true;
+        }
+        const TAG: &str = "moose-visual";
+        rest.len() <= TAG.len() && TAG[..rest.len()].eq_ignore_ascii_case(rest)
+    }
+
+    fn prose_hold_index(s: &str) -> usize {
+        let mut hold = s.len();
+        for (i, ch) in s.char_indices() {
+            let tail = &s[i..];
+            if ch == '<'
+                && ("<think>".starts_with(tail) || "<thought>".starts_with(tail))
+            {
+                hold = hold.min(i);
+                break;
+            }
+            if ch == '`' && Self::could_start_fence_prefix(tail) {
+                hold = hold.min(i);
+                break;
+            }
+        }
+        hold
+    }
+
+    fn tag_hold_index(s: &str, close_tag: &str) -> usize {
+        for (i, ch) in s.char_indices() {
+            if ch == '<' && close_tag.starts_with(&s[i..]) {
+                return i;
+            }
+        }
+        s.len()
+    }
+
+    fn push(&mut self, chunk: &str) -> FilterOutput {
+        self.buf.push_str(chunk);
+        let mut out = FilterOutput::default();
+        loop {
+            match self.mode {
+                FilterMode::Prose => {
+                    let think = self.buf.find("<think>").map(|p| (p, p + 7, "</think>"));
+                    let thought = self.buf.find("<thought>").map(|p| (p, p + 9, "</thought>"));
+                    let tag = match (think, thought) {
+                        (Some(a), Some(b)) => Some(if a.0 <= b.0 { a } else { b }),
+                        (Some(a), None) | (None, Some(a)) => Some(a),
+                        (None, None) => None,
+                    };
+                    let vis = Self::find_visual_open(&self.buf);
+                    let use_tag = match (tag, vis) {
+                        (Some((ts, _, _)), Some((vs, _))) => ts <= vs,
+                        (Some(_), None) => true,
+                        _ => false,
+                    };
+                    if use_tag {
+                        let (start, end, close) = tag.unwrap();
+                        out.content.push_str(&self.buf[..start]);
+                        self.buf.drain(..end);
+                        self.mode = FilterMode::InTag(close);
+                    } else if let Some((vs, ve)) = vis {
+                        out.content.push_str(&self.buf[..vs]);
+                        self.buf.drain(..ve);
+                        self.mode = FilterMode::InVisualFence;
+                        out.started_visual = true;
+                    } else {
+                        let hold = Self::prose_hold_index(&self.buf);
+                        if hold > 0 {
+                            out.content.push_str(&self.buf[..hold]);
+                            self.buf.drain(..hold);
+                        }
+                        break;
+                    }
+                }
+                FilterMode::InTag(close) => {
+                    if let Some(pos) = self.buf.find(close) {
+                        out.reasoning.push_str(&self.buf[..pos]);
+                        self.buf.drain(..pos + close.len());
+                        self.mode = FilterMode::Prose;
+                    } else {
+                        let hold = Self::tag_hold_index(&self.buf, close);
+                        if hold > 0 {
+                            out.reasoning.push_str(&self.buf[..hold]);
+                            self.buf.drain(..hold);
+                        }
+                        break;
+                    }
+                }
+                FilterMode::InVisualFence => {
+                    if let Some(pos) = self.buf.find("```") {
+                        self.buf.drain(..pos + 3);
+                        self.mode = FilterMode::Prose;
+                    } else {
+                        let keep = if self.buf.ends_with("``") {
+                            2
+                        } else if self.buf.ends_with('`') {
+                            1
+                        } else {
+                            0
+                        };
+                        let drain = self.buf.len() - keep;
+                        if drain > 0 {
+                            self.buf.drain(..drain);
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    fn finish(&mut self) -> FilterOutput {
+        let mut out = FilterOutput::default();
+        if !self.buf.is_empty() {
+            match self.mode {
+                FilterMode::Prose => out.content = std::mem::take(&mut self.buf),
+                FilterMode::InTag(_) => out.reasoning = std::mem::take(&mut self.buf),
+                FilterMode::InVisualFence => self.buf.clear(),
+            }
+        }
+        out
+    }
+}
+
+fn emit_stream(app: &tauri::AppHandle, request_id: Option<&str>, kind: &str, text: Option<&str>) {
+    let Some(id) = request_id.map(str::trim).filter(|s| !s.is_empty()) else {
+        return;
+    };
+    let payload = match text {
+        Some(t) => json!({"requestId": id, "kind": kind, "text": t}),
+        None => json!({"requestId": id, "kind": kind}),
+    };
+    let _ = app.emit("moose-tutor-stream", payload);
+}
+
 #[tauri::command]
 pub async fn tutor_ask(
+    app: tauri::AppHandle,
+    cancel: State<'_, TutorCancel>,
     db: State<'_, Library>,
     keys: State<'_, Keys>,
     expected: i64,
@@ -277,6 +521,7 @@ pub async fn tutor_ask(
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .unwrap_or("openrouter/free");
+    let req_id = request.request_id.as_deref();
     let mut steps = vec![format!(
         "Selected {} relevant transcript segment{}",
         sources.len(),
@@ -298,11 +543,72 @@ pub async fn tutor_ask(
         ));
     }
     steps.push(format!("Sent context to {model}"));
+    for step in &steps {
+        emit_stream(&app, req_id, "step", Some(step));
+    }
+
+    let reg = req_id
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|id| cancel.register(id));
+    let (mut rx, _guard) = match reg {
+        Some((rx, guard)) => (Some(rx), Some(guard)),
+        None => (None, None),
+    };
+
+    let mut filter = StreamFilter::default();
+    let mut noted_visual = false;
     let reply = Api::default()
-        .chat_with_reasoning(&key, request.model.as_deref(), SYSTEM, context)
+        .chat_stream(
+            &key,
+            request.model.as_deref(),
+            SYSTEM,
+            context,
+            rx.as_mut(),
+            |delta| match delta {
+                StreamDelta::Reasoning(r) => emit_stream(&app, req_id, "reasoning", Some(&r)),
+                StreamDelta::Content(c) => {
+                    let out = filter.push(&c);
+                    if !out.reasoning.is_empty() {
+                        emit_stream(&app, req_id, "reasoning", Some(&out.reasoning));
+                    }
+                    if out.started_visual && !noted_visual {
+                        noted_visual = true;
+                        emit_stream(&app, req_id, "step", Some("Building interactive visual…"));
+                    }
+                    if !out.content.is_empty() {
+                        emit_stream(&app, req_id, "content", Some(&out.content));
+                    }
+                }
+            },
+        )
         .await?;
-    steps.push("Received response".into());
-    Ok(answer_with_meta(&reply.content, &sources, reply.reasoning, steps))
+
+    let tail = filter.finish();
+    if !tail.reasoning.is_empty() {
+        emit_stream(&app, req_id, "reasoning", Some(&tail.reasoning));
+    }
+    if !tail.content.is_empty() {
+        emit_stream(&app, req_id, "content", Some(&tail.content));
+    }
+
+    if reply.cancelled {
+        emit_stream(&app, req_id, "cancelled", None);
+        if reply.content.trim().is_empty() {
+            return Err("cancelled");
+        }
+        steps.push("Stopped by user".into());
+    } else {
+        steps.push("Received response".into());
+        emit_stream(&app, req_id, "done", None);
+    }
+
+    Ok(answer_with_meta(
+        &reply.content,
+        &sources,
+        reply.reasoning,
+        steps,
+    ))
 }
 
 fn extract(db: &Value, id: &str) -> Result<(String, Vec<String>)> {
@@ -580,5 +886,39 @@ mod studio_tests {
                 "Built 1 interactive visual"
             ])
         );
+    }
+    #[test]
+    fn stream_filter_routes_split_think_tags_and_suppresses_visual_fences() {
+        let chunks = [
+            "Intro <thi",
+            "nk>first ",
+            "thought</thi",
+            "nk> mid ",
+            "<thought>second</tho",
+            "ught>prose\n``",
+            "` moose-visual\n{\"kind\":\"plot2d\",",
+            "\"title\":\"G\"}\n``",
+            "`\nAfter!",
+        ];
+        let mut filter = StreamFilter::default();
+        let mut reasoning = String::new();
+        let mut content = String::new();
+        let mut visual_count = 0usize;
+        for chunk in chunks {
+            let out = filter.push(chunk);
+            reasoning.push_str(&out.reasoning);
+            content.push_str(&out.content);
+            if out.started_visual {
+                visual_count += 1;
+            }
+        }
+        let tail = filter.finish();
+        reasoning.push_str(&tail.reasoning);
+        content.push_str(&tail.content);
+
+        assert_eq!(reasoning, "first thoughtsecond");
+        assert_eq!(visual_count, 1);
+        assert_eq!(content, "Intro  mid prose\n\nAfter!");
+        assert!(!content.contains("<think>") && !content.contains("moose-visual"));
     }
 }

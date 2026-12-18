@@ -24,6 +24,8 @@ async function loadUiHarness() {
         export { renderToStaticMarkup } from 'react-dom/server'
         export { Context } from './src/shared.tsx'
         export { Today, ChooseClass } from './src/Today.tsx'
+        export { ImportSheet } from './src/ImportSheet.tsx'
+        export { Settings } from './src/Settings.tsx'
         export { SubjectEditor } from './src/Shelf.tsx'
         export { nextScene, woodlandScenes } from './src/scenes.ts'
         export { PairingSetup } from './src/DrivePanel.tsx'
@@ -479,4 +481,37 @@ test('appendAnswer trims/bounds reasoning and steps, and checkedStudy validates 
     Object.assign(broken.messages.at(-1), bad)
     assert.throws(() => native.checkedStudy(broken))
   }
+})
+
+test('Android companion mode adapts Today, ImportSheet, and Settings copy cleanly', () => {
+  const db = model.seed()
+  const androidCaps = { platform: 'android', capture: false, importTools: false }
+  const keys = { deepgram: false, openrouter: true, persistent: true }
+
+  const render = (component, props = {}, overrides = {}) =>
+    ui.renderToStaticMarkup(
+      ui.createElement(
+        ui.Context.Provider,
+        { value: mockStore(db, overrides) },
+        ui.createElement(component, props),
+      ),
+    )
+
+  const todayAndroid = render(ui.Today, {}, { caps: androidCaps, keys })
+  assert.doesNotMatch(todayAndroid, /Start recording/)
+  assert.match(todayAndroid, /Sync from Drive/)
+  assert.match(todayAndroid, /Phone recording is coming soon/)
+
+  const importAndroid = render(ui.ImportSheet, { subjectId: db.subjects[0].id }, { caps: androidCaps, keys })
+  assert.doesNotMatch(importAndroid, /winget|Windows Terminal/)
+  assert.match(importAndroid, /Open Drive backups/)
+
+  const settingsAndroid = render(ui.Settings, {}, { caps: androidCaps, keys, modal: 'keys' })
+  assert.match(settingsAndroid, /Encrypted app storage keeps your keys on this phone/)
+  assert.doesNotMatch(settingsAndroid, /Windows Credential Manager/)
+
+  const todayDesktop = render(ui.Today, {}, { keys })
+  assert.match(todayDesktop, /Start recording/)
+  const settingsDesktop = render(ui.Settings, {}, { keys, modal: 'keys' })
+  assert.match(settingsDesktop, /Windows Credential Manager/)
 })

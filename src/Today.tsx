@@ -15,6 +15,7 @@ import {
   Pause,
   Pencil,
   Play,
+  RefreshCw,
   RotateCcw,
   Settings as Cog,
   Square,
@@ -36,7 +37,7 @@ import {
 } from './model'
 import type { MarkerKind, RecordingStatus } from './contract'
 import { discardCloudWarning } from './desktop'
-import { problem } from './native'
+import { defaultCapabilities, problem } from './native'
 import {
   AddSubject,
   Choice,
@@ -280,7 +281,7 @@ function Draft({ session, report }: { session: Session; report?: RecordingStatus
 }
 
 function Capture() {
-  const { db, now, chosen, choose, change, open, toast, keys, capture } = useStore()
+  const { db, now, chosen, choose, change, open, toast, keys, capture, caps = defaultCapabilities } = useStore()
   const { s, slot } = currentClass(db, now, chosen)
   const session = db.session
   const [confirmDiscard, setConfirmDiscard] = useState(false)
@@ -350,7 +351,13 @@ function Capture() {
           </p>
           <div className="record-actions row wrap">
             <AddSubject />
-            <ImportButton />
+            {caps.importTools ? (
+              <ImportButton />
+            ) : (
+              <button className="secondary" onClick={() => open('sync')}>
+                <RefreshCw /> Sync from Drive
+              </button>
+            )}
             <button className="secondary" onClick={() => open('keys')}>
               <Cog /> API keys &amp; settings
             </button>
@@ -502,6 +509,24 @@ function Capture() {
                   <Trash2 /> Discard
                 </button>
               )}
+            </>
+          ) : !caps.capture ? (
+            <>
+              <button className="primary" onClick={() => open('sync')}>
+                <RefreshCw /> Sync from Drive
+              </button>
+              {db.lectures.length > 0 ? (
+                <button className="secondary" onClick={() => go('tutor/' + s.id)}>
+                  <MessageCircle /> Ask tutor
+                </button>
+              ) : (
+                <button className="secondary" onClick={() => open('keys')}>
+                  <Cog /> API keys
+                </button>
+              )}
+              <span className="fine capture-mode">
+                Phone recording is coming soon · Sync PC lectures via Google Drive
+              </span>
             </>
           ) : (
             <>

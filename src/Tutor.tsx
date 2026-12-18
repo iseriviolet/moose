@@ -9,9 +9,10 @@ import {
   History,
   KeyRound,
   Plus,
+  Square,
   Trash2,
 } from 'lucide-react'
-import type { ChatCitation, ChatMessage } from './contract'
+import type { ChatCitation, ChatMessage, TutorStreamEvent } from './contract'
 import { appendAnswer, deleteThread } from './desktop'
 import { clock, dateText, defaultModel, iso, latest, lesson, subject, uid } from './model'
 import { library, problem } from './native'
@@ -278,10 +279,18 @@ export function Tutor() {
     createdAt: string
   } | null>(null)
   const [animatingMsgId, setAnimatingMsgId] = useState('')
+  const [live, setLive] = useState<{
+    requestId: string
+    steps: string[]
+    reasoning: string
+    contentMd: string
+  } | null>(null)
   const [askError, setAskError] = useState('')
   const [confirmDeleteId, setConfirmDeleteId] = useState('')
   const [pickedVisual, setPickedVisual] = useState<{ messageId: string; index: number } | null>(null)
   const autoPrompted = useRef('')
+  const activeRequestId = useRef('')
+  const streamedContentRef = useRef(false)
   const feed = useRef<HTMLDivElement>(null)
   const studioRef = useRef<HTMLDivElement>(null)
 
@@ -331,10 +340,49 @@ export function Tutor() {
   }
 
   useEffect(() => {
+    let unlisten: (() => void) | undefined
+    let dead = false
+    Promise.resolve(
+      library.onTutorStream((e: TutorStreamEvent) => {
+        if (dead || !e || e.requestId !== activeRequestId.current) return
+        if (e.kind === 'step' && e.text) {
+          setLive((prev) =>
+            prev && prev.requestId === e.requestId
+              ? { ...prev, steps: [...prev.steps, e.text!] }
+              : prev,
+          )
+        } else if (e.kind === 'reasoning' && e.text) {
+          setLive((prev) =>
+            prev && prev.requestId === e.requestId
+              ? { ...prev, reasoning: prev.reasoning + e.text! }
+              : prev,
+          )
+        } else if (e.kind === 'content' && e.text) {
+          streamedContentRef.current = true
+          setLive((prev) =>
+            prev && prev.requestId === e.requestId
+              ? { ...prev, contentMd: prev.contentMd + e.text! }
+              : prev,
+          )
+        }
+      }),
+    )
+      .then((fn) => {
+        if (dead) fn()
+        else unlisten = fn
+      })
+      .catch(() => {})
+    return () => {
+      dead = true
+      unlisten?.()
+    }
+  }, [])
+
+  useEffect(() => {
     if (messages.length > 0 || pending || asking) {
       scrollFeedToBottom()
     }
-  }, [selected?.id, messages.length, pending?.id, asking])
+  }, [selected?.id, messages.length, pending?.id, asking, live?.contentMd.length, live?.reasoning.length, live?.steps.length])
 
   useEffect(() => {
     setAskError('')
@@ -356,8 +404,12 @@ export function Tutor() {
     const targetSubjectId = opts?.subjectId ?? (subjectId || pinned?.subjectId || undefined)
     const threadId = opts?.threadId ?? selected?.id
     const fromComposer = !opts
+    const requestId = uid()
+    activeRequestId.current = requestId
+    streamedContentRef.current = false
     setAsking(true)
     setAskError('')
+    setLive({ requestId, steps: [], reasoning: '', contentMd: '' })
     setPending({
       id: uid(),
       threadId: threadId || '',
@@ -374,6 +426,7 @@ export function Tutor() {
         lectureId: targetLectureId || undefined,
         subjectId: targetSubjectId || undefined,
         threadId: threadId || undefined,
+        requestId,
       })
       if (gen !== generation.current) return
       const nextThreadId = threadId || uid()
@@ -383,23 +436,32 @@ export function Tutor() {
       }
       const nextDb = appendAnswer(current(), scope, nextThreadId, question, answer)
       const replyId = nextDb.messages.at(-1)?.id || ''
+      activeRequestId.current = ''
+      setLive(null)
       setPending(null)
-      setAnimatingMsgId(replyId)
+      setAnimatingMsgId(streamedContentRef.current ? '' : replyId)
       change(() => nextDb)
       go('tutor/' + (targetSubjectId || 'all') + '/' + nextThreadId)
     } catch (err) {
       if (gen === generation.current) {
+        activeRequestId.current = ''
+        setLive(null)
         setPending(null)
         if (fromComposer) setText((prev) => prev || question)
-        const msg = problem(err)
-        if (err === 'no_transcript' && pinned && db.samples[pinned.id]) {
-          setAskError(msg + ' Record a class on Today so the live tutor can read your transcript.')
-        } else {
-          setAskError(msg)
+        if (err !== 'cancelled') {
+          const msg = problem(err)
+          if (err === 'no_transcript' && pinned && db.samples[pinned.id]) {
+            setAskError(msg + ' Record a class on Today so the live tutor can read your transcript.')
+          } else {
+            setAskError(msg)
+          }
         }
       }
     } finally {
-      if (gen === generation.current) setAsking(false)
+      if (gen === generation.current) {
+        activeRequestId.current = ''
+        setAsking(false)
+      }
     }
   }
 
@@ -676,13 +738,29 @@ export function Tutor() {
               <div className="answer thinking" role="status" aria-label="Generating reply">
                 <div className="row byline">
                   <Mark />
-                  moose <span>· consulting your notes</span>
+                  moose{' '}
+                  <span>
+                    ·{' '}
+                    {live?.contentMd
+                      ? 'responding'
+                      : live?.reasoning
+                        ? 'thinking'
+                        : 'consulting your notes'}
+                  </span>
                 </div>
-                <div className="typing-dots" aria-hidden="true">
-                  <i />
-                  <i />
-                  <i />
-                </div>
+                <ThoughtDisclosure reasoning={live?.reasoning} steps={live?.steps} />
+                {live?.contentMd ? (
+                  <>
+                    <SafeMarkdown content={live.contentMd} citations={[]} onCite={() => {}} />
+                    <span className="typing-caret" aria-hidden="true" />
+                  </>
+                ) : (
+                  <div className="typing-dots" aria-hidden="true">
+                    <i />
+                    <i />
+                    <i />
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -725,13 +803,24 @@ export function Tutor() {
                   }
                 }}
               />
-              <IconButton
-                icon={ArrowUp}
-                className="play"
-                label="Send question"
-                disabled={!text.trim() || asking || !hasKey}
-                onClick={() => void askTutor(text)}
-              />
+              {asking ? (
+                <IconButton
+                  icon={Square}
+                  className="play stop-btn"
+                  label="Stop generating"
+                  onClick={() => {
+                    if (activeRequestId.current) void library.cancelAsk(activeRequestId.current)
+                  }}
+                />
+              ) : (
+                <IconButton
+                  icon={ArrowUp}
+                  className="play"
+                  label="Send question"
+                  disabled={!text.trim() || !hasKey}
+                  onClick={() => void askTutor(text)}
+                />
+              )}
             </div>
             <span className="fine">
               {pinned

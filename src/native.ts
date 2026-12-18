@@ -2,7 +2,7 @@ import { validVisual } from './visualContract'
 import { withScenes } from './scenes'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
-import type {MediaToolsStatus, YoutubeProbe, YoutubeImport, FileImport, ImportProgress, Provider, KeyStatus, RecordingOptions, RecordingStatus, Transcription, TutorRequest, TutorAnswer, LectureBrief} from './contract'
+import type {AppCapabilities, MediaToolsStatus, YoutubeProbe, YoutubeImport, FileImport, ImportProgress, Provider, KeyStatus, RecordingOptions, RecordingStatus, Transcription, TutorRequest, TutorAnswer, TutorStreamEvent, LectureBrief} from './contract'
 import { elapsed, seed, type Library } from './model'
 import { conflict } from './schedule'
 import lessons from './lessons.json'
@@ -19,7 +19,7 @@ const messages: Record<string,string> = {
   conflict: 'Another window has newer changes. Reopen moose before editing again.',
   invalid: 'This library is damaged or uses an unsupported format.',
   large_local: 'This preview can store up to 16 MiB of text locally.',
-  large: 'This preview supports backups up to 2 MiB of text. Your local library is unchanged.',
+  large: 'Backups support up to 2 MiB compressed (up to 16 MiB of study text). Your local library is unchanged.',
   empty: 'There is no saved copy available.',
   missing: 'This backup is unavailable. Refresh the list in case a file was moved.',
   pairing: 'Check the pairing code and the deployed Google Apps Script /exec address.',
@@ -27,7 +27,7 @@ const messages: Record<string,string> = {
   changed: 'The connection changed. Refresh before trying again.',
   network: 'Could not reach the service. Check your connection and try again.',
   deploy: 'Check that the Apps Script web app is deployed and allows signed requests without a Google login.',
-  vault: 'The device vault is unavailable. Check Windows Credential Manager.',
+  vault: 'The device vault is unavailable. Try reopening moose or checking device storage.',
   busy: 'Drive is busy. Wait a moment and refresh.',
   folder: 'Check that the original moose folder is still private, in My Drive and outside the trash.',
   budget: 'Backup storage is full. Review your moose folder in Drive.',
@@ -45,6 +45,7 @@ const messages: Record<string,string> = {
   credits: 'This service needs more credit. Check the selected model.',
   private_field: 'Keep keys and local audio out of your study library.',
   question: 'Enter a shorter, non-empty question.',
+  cancelled: 'Generation stopped.',
   no_transcript: 'There is no transcript in this selection yet.',
   lecture_id: 'Use a new lecture identifier.',
   recorder_busy: 'Check for a recording or another open moose window.',
@@ -189,6 +190,12 @@ export function createLibrary(call = invoke) {
       await pending
       return call<TutorAnswer>('tutor_ask', {expected:revision, request})
     },
+    cancelAsk(requestId:string):Promise<void> {
+      return call<void>('tutor_cancel', {requestId})
+    },
+    onTutorStream(fn:(event:TutorStreamEvent)=>void) {
+      return listen<TutorStreamEvent>('moose-tutor-stream', e => fn(e.payload))
+    },
     async brief(lectureId:string, model?:string, localOnly=false):Promise<LectureBrief> {
       await pending
       return call<LectureBrief>('lecture_brief', {expected:revision, lectureId, model, localOnly})
@@ -231,6 +238,19 @@ export function createMedia(call=invoke) {
       listen<ImportProgress>('moose-import-progress',e=>fn(e.payload)),
   }
 }
+export const defaultCapabilities: AppCapabilities = {
+  platform: 'windows',
+  capture: true,
+  importTools: true,
+}
+export async function appCapabilities(call = invoke): Promise<AppCapabilities> {
+  try {
+    return await call<AppCapabilities>('app_capabilities')
+  } catch {
+    return defaultCapabilities
+  }
+}
+
 export const media = createMedia()
 
 // Store durationSec from finish (excludes pauses). After saving a real lecture,

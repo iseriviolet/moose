@@ -8,7 +8,7 @@ import {
   stages, suggestedLanguage, supportedFile, type ImportMode, type PendingImport,
 } from './imports'
 import { clock, defaultLanguage, uid } from './model'
-import { media, problem } from './native'
+import { defaultCapabilities, media, problem } from './native'
 import { go, Sheet, useStore } from './shared'
 
 const tabs = [
@@ -164,7 +164,7 @@ export function ImportModes({
 }
 
 export function ImportSheet({subjectId}: {subjectId: string}) {
-  const {db, keys, open, importing, insertImport, toast} = useStore()
+  const {db, keys, open, importing, insertImport, toast, caps = defaultCapabilities} = useStore()
   const [tab, setTab] = useState<Source>('youtube')
   const [subject, setSubject] = useState(subjectId)
   const selected = db.subjects.find(s => s.id === subject) ?? db.subjects[0]
@@ -204,13 +204,14 @@ export function ImportSheet({subjectId}: {subjectId: string}) {
     && !!title.trim() && (mode !== 'deepgram' || !!keys?.deepgram)
 
   useEffect(() => {
+    if (!caps.importTools) return
     let active = true
     setToolError('')
     setTools(undefined)
     void media.toolsStatus().then(result => {if (active) setTools(result)})
       .catch(err => {if (active) setToolError(problem(err))})
     return () => {active = false}
-  }, [attempt])
+  }, [attempt, caps.importTools])
 
   useEffect(() => {
     let active = true
@@ -246,7 +247,7 @@ export function ImportSheet({subjectId}: {subjectId: string}) {
   }
 
   useEffect(() => {
-    if (!file || busy || pending || !isTauri()) return
+    if (!caps.importTools || !file || busy || pending || !isTauri()) return
     let active = true
     let stop: (() => void) | undefined
     async function listen() {
@@ -347,6 +348,26 @@ export function ImportSheet({subjectId}: {subjectId: string}) {
       </div>
     </Sheet>
   )
+
+  if (!caps.importTools) {
+    return (
+      <Sheet title="Import">
+        <div className="form">
+          <p>
+            Importing YouTube videos and local audio or video files uses desktop media tools (yt-dlp and FFmpeg), which are not available on this phone.
+          </p>
+          <p className="fine">
+            Import your lectures on Windows and restore an encrypted backup here through Google Drive.
+          </p>
+          <div className="row wrap">
+            <button type="button" className="primary" onClick={() => open('sync')}>
+              Open Drive backups
+            </button>
+          </div>
+        </div>
+      </Sheet>
+    )
+  }
 
   return (
     <Sheet title="Import" canClose={!busy}>

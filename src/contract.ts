@@ -171,6 +171,12 @@ export interface TutorRequest {
   subjectId?: string
   threadId?: string
   atSec?: number
+  requestId?: string
+}
+export interface TutorStreamEvent {
+  requestId: string
+  kind: 'step' | 'reasoning' | 'content' | 'done' | 'cancelled'
+  text?: string
 }
 export type TutorAnswer = Pick<ChatMessage, 'contentMd' | 'citations'> & {
   visuals?: ChatVisual[]
@@ -179,4 +185,9 @@ export type TutorAnswer = Pick<ChatMessage, 'contentMd' | 'citations'> & {
 }
 export type LectureBrief = Pick<Lecture, 'title' | 'topicTags' | 'briefBullets'> & {
   source: 'local' | 'openrouter'
+}
+export interface AppCapabilities {
+  platform: 'windows' | 'android' | 'other'
+  capture: boolean
+  importTools: boolean
 }

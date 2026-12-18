@@ -25,14 +25,19 @@ pub struct KeyStatus {
     persistent: bool,
 }
 
-#[derive(Default)]
+#[cfg_attr(any(windows, test, not(target_os = "android")), derive(Default))]
 pub struct Keys {
-    #[cfg(any(not(windows), test))]
+    #[cfg(all(target_os = "android", not(test)))]
+    file: crate::vault::FileVault,
+    #[cfg(any(test, all(not(windows), not(target_os = "android"))))]
     memory: std::sync::Mutex<[Option<Secret>; 2]>,
 }
 // Tests deliberately never open a real credential store.
 #[cfg(all(windows, not(test)))]
 impl Keys {
+    pub fn open(_dir: &std::path::Path) -> Result<Self> {
+        Ok(Self::default())
+    }
     fn entry(p: Provider) -> Result<keyring::Entry> {
         keyring::Entry::new(
             "io.github.iseriviolet.moose",
@@ -61,8 +66,31 @@ impl Keys {
         }
     }
 }
-#[cfg(any(not(windows), test))]
+#[cfg(all(target_os = "android", not(test)))]
 impl Keys {
+    pub fn open(dir: &std::path::Path) -> Result<Self> {
+        Ok(Self {
+            file: crate::vault::FileVault::open(dir)?,
+        })
+    }
+    fn key_name(p: Provider) -> &'static str {
+        match p {
+            Deepgram => "deepgram-v1",
+            OpenRouter => "openrouter-v1",
+        }
+    }
+    pub fn get(&self, p: Provider) -> Result<Option<Secret>> {
+        self.file.get(Self::key_name(p))
+    }
+    fn set(&self, p: Provider, key: Option<Secret>) -> Result<()> {
+        self.file.set(Self::key_name(p), key.as_deref().map(String::as_str))
+    }
+}
+#[cfg(any(test, all(not(windows), not(target_os = "android"))))]
+impl Keys {
+    pub fn open(_dir: &std::path::Path) -> Result<Self> {
+        Ok(Self::default())
+    }
     pub fn get(&self, p: Provider) -> Result<Option<Secret>> {
         Ok(self.memory.lock().map_err(|_| "vault")?[p as usize].clone())
     }
@@ -76,7 +104,7 @@ impl Keys {
         Ok(KeyStatus {
             deepgram: self.get(Deepgram)?.is_some(),
             openrouter: self.get(OpenRouter)?.is_some(),
-            persistent: cfg!(all(windows, not(test))),
+            persistent: cfg!(all(windows, not(test))) || cfg!(all(target_os = "android", not(test))),
         })
     }
     fn save(&self, p: Provider, key: String) -> Result<KeyStatus> {
@@ -141,7 +169,7 @@ fn client() -> Result<Client> {
     let builder = builder.https_only(true);
     builder.build().map_err(|_| "network")
 }
-async fn send(req: RequestBuilder, p: Provider, key: &str) -> Result<Value> {
+fn bearer_header(p: Provider, key: &str) -> Result<HeaderValue> {
     let auth = Zeroizing::new(format!(
         "{} {key}",
         match p {
@@ -151,20 +179,27 @@ async fn send(req: RequestBuilder, p: Provider, key: &str) -> Result<Value> {
     ));
     let mut header = HeaderValue::from_str(&auth).map_err(|_| "key_format")?;
     header.set_sensitive(true);
+    Ok(header)
+}
+fn status_err(code: u16) -> Result<()> {
+    match code {
+        200..=299 => Ok(()),
+        401 => Err("key_invalid"),
+        403 => Err("key_permission"),
+        402 => Err("credits"),
+        429 => Err("rate_limit"),
+        408 | 500..=599 => Err("provider_busy"),
+        _ => Err("provider_request"),
+    }
+}
+async fn send(req: RequestBuilder, p: Provider, key: &str) -> Result<Value> {
+    let header = bearer_header(p, key)?;
     let mut res = req
         .header(AUTHORIZATION, header)
         .send()
         .await
         .map_err(|_| "network")?;
-    match res.status().as_u16() {
-        200..=299 => (),
-        401 => return Err("key_invalid"),
-        403 => return Err("key_permission"),
-        402 => return Err("credits"),
-        429 => return Err("rate_limit"),
-        408 | 500..=599 => return Err("provider_busy"),
-        _ => return Err("provider_request"),
-    }
+    status_err(res.status().as_u16())?;
     let mut data = Zeroizing::new(Vec::new());
     while let Some(b) = res.chunk().await.map_err(|_| "network")? {
         if data.len() + b.len() > 8 * 1024 * 1024 {
@@ -222,6 +257,12 @@ pub struct Segment {
 pub struct ChatReply {
     pub content: String,
     pub reasoning: Option<String>,
+    pub cancelled: bool,
+}
+
+pub enum StreamDelta {
+    Reasoning(String),
+    Content(String),
 }
 
 fn extract_api_reasoning(message: &Value) -> Option<String> {
@@ -253,6 +294,105 @@ fn extract_api_reasoning(message: &Value) -> Option<String> {
         }
     }
     None
+}
+
+fn extract_delta_reasoning(delta: &Value) -> Option<String> {
+    if let Some(s) = delta["reasoning"]
+        .as_str()
+        .or_else(|| delta["reasoning_content"].as_str())
+    {
+        if !s.is_empty() && s.len() < 100000 {
+            return Some(s.to_owned());
+        }
+    }
+    if let Some(details) = delta["reasoning_details"].as_array() {
+        let mut joined = String::new();
+        for item in details {
+            if let Some(s) = item["text"]
+                .as_str()
+                .or_else(|| item["summary"].as_str())
+            {
+                if !s.is_empty() {
+                    joined.push_str(s);
+                }
+            }
+        }
+        if !joined.is_empty() && joined.len() < 100000 {
+            return Some(joined);
+        }
+    }
+    None
+}
+
+async fn race_cancel<T, F: std::future::Future<Output = T>>(
+    cancel: Option<&mut tokio::sync::watch::Receiver<bool>>,
+    fut: F,
+) -> Option<T> {
+    let Some(rx) = cancel else {
+        return Some(fut.await);
+    };
+    if *rx.borrow() {
+        return None;
+    }
+    let mut fut = std::pin::pin!(fut);
+    let mut changed = std::pin::pin!(rx.changed());
+    std::future::poll_fn(|cx| {
+        if let std::task::Poll::Ready(res) = fut.as_mut().poll(cx) {
+            return std::task::Poll::Ready(Some(res));
+        }
+        if changed.as_mut().poll(cx).is_ready() {
+            return std::task::Poll::Ready(None);
+        }
+        std::task::Poll::Pending
+    })
+    .await
+}
+
+fn apply_sse_line(
+    trimmed: &str,
+    key: &str,
+    reasoning_buf: &mut String,
+    content_buf: &mut String,
+    on_delta: &mut impl FnMut(StreamDelta),
+) -> Result<bool> {
+    if trimmed.is_empty() || trimmed.starts_with(':') {
+        return Ok(false);
+    }
+    let Some(rest) = trimmed.strip_prefix("data:") else {
+        return Ok(false);
+    };
+    let payload = rest.trim_start();
+    if payload == "[DONE]" {
+        return Ok(true);
+    }
+    if payload.contains(key) {
+        return Err("provider_reply");
+    }
+    let Ok(v) = serde_json::from_str::<Value>(payload) else {
+        return Ok(false);
+    };
+    if v.get("error").is_some_and(|e| !e.is_null()) {
+        return Err("provider_reply");
+    }
+    let choice = &v["choices"][0];
+    let delta = if choice["delta"].is_object() {
+        &choice["delta"]
+    } else {
+        &choice["message"]
+    };
+    if let Some(piece) = extract_delta_reasoning(delta) {
+        if reasoning_buf.len() + piece.len() < 100000 {
+            reasoning_buf.push_str(&piece);
+            on_delta(StreamDelta::Reasoning(piece));
+        }
+    }
+    if let Some(piece) = delta["content"].as_str() {
+        if !piece.is_empty() && content_buf.len() + piece.len() < 100000 {
+            content_buf.push_str(piece);
+            on_delta(StreamDelta::Content(piece.to_owned()));
+        }
+    }
+    Ok(false)
 }
 
 impl Api {
@@ -337,7 +477,177 @@ impl Api {
             .map(String::from)
             .ok_or("provider_reply")?;
         let reasoning = extract_api_reasoning(message);
-        Ok(ChatReply { content, reasoning })
+        Ok(ChatReply {
+            content,
+            reasoning,
+            cancelled: false,
+        })
+    }
+    pub async fn chat_stream<F>(
+        &self,
+        key: &str,
+        model: Option<&str>,
+        system: &str,
+        body: Value,
+        mut cancel: Option<&mut tokio::sync::watch::Receiver<bool>>,
+        mut on_delta: F,
+    ) -> Result<ChatReply>
+    where
+        F: FnMut(StreamDelta),
+    {
+        let model = model
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("openrouter/free");
+        if model.len() > 180 || !model.is_ascii() || model.chars().any(char::is_control) {
+            return Err("provider_request");
+        }
+        if cancel.as_deref().is_some_and(|rx| *rx.borrow()) {
+            return Ok(ChatReply {
+                content: String::new(),
+                reasoning: None,
+                cancelled: true,
+            });
+        }
+        let header = bearer_header(OpenRouter, key)?;
+        let req = client()?
+            .post(format!("{}/chat/completions", self.router))
+            .header("HTTP-Referer", "https://github.com/iseriviolet/moose")
+            .header("X-Title", "moose")
+            .header("Accept", "text/event-stream, application/json")
+            .header(AUTHORIZATION, header)
+            .json(&json!({
+                "model": model,
+                "stream": true,
+                "messages": [
+                    {"role": "system", "content": system},
+                    {"role": "user", "content": body.to_string()}
+                ]
+            }));
+        let mut res = match race_cancel(cancel.as_deref_mut(), req.send()).await {
+            Some(sent) => sent.map_err(|_| "network")?,
+            None => {
+                return Ok(ChatReply {
+                    content: String::new(),
+                    reasoning: None,
+                    cancelled: true,
+                });
+            }
+        };
+        status_err(res.status().as_u16())?;
+
+        let is_json = res
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|h| h.to_str().ok())
+            .is_some_and(|ct| ct.to_ascii_lowercase().contains("application/json"));
+
+        if is_json {
+            let mut data = Zeroizing::new(Vec::new());
+            loop {
+                let chunk = match race_cancel(cancel.as_deref_mut(), res.chunk()).await {
+                    Some(c) => c.map_err(|_| "network")?,
+                    None => {
+                        return Ok(ChatReply {
+                            content: String::new(),
+                            reasoning: None,
+                            cancelled: true,
+                        });
+                    }
+                };
+                let Some(b) = chunk else { break };
+                if data.len() + b.len() > 8 * 1024 * 1024 {
+                    return Err("provider_reply");
+                }
+                data.extend_from_slice(&b);
+            }
+            let v: Value = serde_json::from_slice(&data).map_err(|_| "provider_reply")?;
+            if !v.is_object()
+                || v.get("error").is_some_and(|e| !e.is_null())
+                || v.to_string().contains(key)
+            {
+                return Err("provider_reply");
+            }
+            let message = &v["choices"][0]["message"];
+            let content = message["content"]
+                .as_str()
+                .map(str::trim)
+                .filter(|t| !t.is_empty() && t.len() < 100000)
+                .map(String::from)
+                .ok_or("provider_reply")?;
+            let reasoning = extract_api_reasoning(message);
+            if let Some(r) = &reasoning {
+                on_delta(StreamDelta::Reasoning(r.clone()));
+            }
+            on_delta(StreamDelta::Content(content.clone()));
+            return Ok(ChatReply {
+                content,
+                reasoning,
+                cancelled: false,
+            });
+        }
+
+        let mut total_bytes = 0usize;
+        let mut raw_buf = Vec::new();
+        let mut content_buf = String::new();
+        let mut reasoning_buf = String::new();
+        let mut cancelled = false;
+        let mut done = false;
+
+        while !done {
+            let chunk = match race_cancel(cancel.as_deref_mut(), res.chunk()).await {
+                Some(c) => c.map_err(|_| "network")?,
+                None => {
+                    cancelled = true;
+                    break;
+                }
+            };
+            let Some(b) = chunk else { break };
+            total_bytes += b.len();
+            if total_bytes > 8 * 1024 * 1024 {
+                return Err("provider_reply");
+            }
+            raw_buf.extend_from_slice(&b);
+            while let Some(pos) = raw_buf.iter().position(|&byte| byte == b'\n') {
+                let mut line_bytes = raw_buf.drain(..=pos).collect::<Vec<u8>>();
+                line_bytes.pop();
+                if line_bytes.last() == Some(&b'\r') {
+                    line_bytes.pop();
+                }
+                let line = String::from_utf8_lossy(&line_bytes);
+                if apply_sse_line(
+                    line.trim_end(),
+                    key,
+                    &mut reasoning_buf,
+                    &mut content_buf,
+                    &mut on_delta,
+                )? {
+                    done = true;
+                    break;
+                }
+            }
+        }
+
+        if !cancelled && !raw_buf.is_empty() {
+            let line = String::from_utf8_lossy(&raw_buf);
+            let _ = apply_sse_line(
+                line.trim(),
+                key,
+                &mut reasoning_buf,
+                &mut content_buf,
+                &mut on_delta,
+            )?;
+        }
+
+        if !cancelled && content_buf.trim().is_empty() {
+            return Err("provider_reply");
+        }
+        Ok(ChatReply {
+            content: content_buf.trim().to_owned(),
+            reasoning: (!reasoning_buf.trim().is_empty())
+                .then(|| reasoning_buf.trim().to_owned()),
+            cancelled,
+        })
     }
 }
 
@@ -551,6 +861,97 @@ mod tests {
                 assert_eq!(out.content, "Answer");
                 assert_eq!(out.reasoning.as_deref(), expected);
             }
+        })
+    }
+    #[test]
+    fn chat_stream_parses_sse_deltas_json_fallback_and_cancel() {
+        run(async {
+            // 1. Multi-chunk SSE stream with reasoning, reasoning_content, reasoning_details, and content
+            let sse_chunks = vec![
+                "data: {\"choices\":[{\"delta\":{\"reasoning\":\"Plan \"}}]}\n\n".into(),
+                ": keep-alive\n\ndata: {\"choices\":[{\"delta\":{\"reasoning_content\":\"step\"}}]}\n".into(),
+                "data: {\"choices\":[{\"delta\":{\"reasoning_details\":[{\"text\":\" 2\"}]}}]}\n\n".into(),
+                "data: {\"choices\":[{\"delta\":{\"content\":\"Olá \"}}]}\n".into(),
+                "data: {\"choices\":[{\"delta\":{\"content\":\"mundo!\"}}]}\n\ndata: [DONE]\n\n".into(),
+            ];
+            let (client, req) = crate::mock::reply_raw(200, "text/event-stream", sse_chunks);
+            let mut events = Vec::new();
+            let out = client
+                .chat_stream("dummy-value", None, "sys", json!({"q":"oi"}), None, |d| match d {
+                    StreamDelta::Reasoning(r) => events.push(("r", r)),
+                    StreamDelta::Content(c) => events.push(("c", c)),
+                })
+                .await
+                .unwrap();
+            let (_, req_body) = req.join().unwrap();
+            let sent: Value = serde_json::from_slice(&req_body).unwrap();
+            assert_eq!(sent["stream"], true);
+            assert!(!out.cancelled);
+            assert_eq!(out.content, "Olá mundo!");
+            assert_eq!(out.reasoning.as_deref(), Some("Plan step 2"));
+            assert_eq!(
+                events,
+                vec![
+                    ("r", "Plan ".into()),
+                    ("r", "step".into()),
+                    ("r", " 2".into()),
+                    ("c", "Olá ".into()),
+                    ("c", "mundo!".into()),
+                ]
+            );
+
+            // 2. Non-SSE application/json fallback
+            let (client, req) = reply(
+                200,
+                json!({"choices":[{"message":{"content":"Fallback reply","reasoning":"Fallback thought"}}]}),
+            );
+            let mut fb_events = Vec::new();
+            let out = client
+                .chat_stream("dummy-value", None, "sys", json!({"q":"hi"}), None, |d| match d {
+                    StreamDelta::Reasoning(r) => fb_events.push(("r", r)),
+                    StreamDelta::Content(c) => fb_events.push(("c", c)),
+                })
+                .await
+                .unwrap();
+            req.join().unwrap();
+            assert!(!out.cancelled);
+            assert_eq!(out.content, "Fallback reply");
+            assert_eq!(out.reasoning.as_deref(), Some("Fallback thought"));
+            assert_eq!(
+                fb_events,
+                vec![
+                    ("r", "Fallback thought".into()),
+                    ("c", "Fallback reply".into()),
+                ]
+            );
+
+            // 3. Cancellation via watch::channel mid-stream
+            let slow_chunks = vec![
+                "data: {\"choices\":[{\"delta\":{\"content\":\"Part 1\"}}]}\n\n".into(),
+                "data: {\"choices\":[{\"delta\":{\"content\":\" Part 2\"}}]}\n\n".into(),
+                "data: {\"choices\":[{\"delta\":{\"content\":\" Part 3\"}}]}\n\n".into(),
+                "data: [DONE]\n\n".into(),
+            ];
+            let (client, req) = crate::mock::reply_raw(200, "text/event-stream", slow_chunks);
+            let (tx, mut rx) = tokio::sync::watch::channel(false);
+            let out = client
+                .chat_stream(
+                    "dummy-value",
+                    None,
+                    "sys",
+                    json!({"q":"stop"}),
+                    Some(&mut rx),
+                    |d| {
+                        if matches!(d, StreamDelta::Content(_)) {
+                            let _ = tx.send(true);
+                        }
+                    },
+                )
+                .await
+                .unwrap();
+            let _ = req.join();
+            assert!(out.cancelled);
+            assert_eq!(out.content, "Part 1");
         })
     }
 }

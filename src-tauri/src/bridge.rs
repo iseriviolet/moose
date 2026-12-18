@@ -1,5 +1,6 @@
 use crate::storage::{Library, Result, study};
 use base64::{Engine, engine::general_purpose::STANDARD as B64};
+use flate2::{Compression, read::GzDecoder, write::GzEncoder};
 use reqwest::{Client, StatusCode, Url, header::LOCATION, redirect::Policy};
 use ring::{
     aead, hmac,
@@ -7,11 +8,15 @@ use ring::{
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::{
+    io::{Read, Write},
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
 use tauri::State;
 use zeroize::Zeroizing;
 
 const MAX: usize = 2 * 1024 * 1024;
+const MAX_PLAIN: usize = 16 * 1024 * 1024;
 const AUTH: &str = "auth";
 const BAD: &str = "pairing";
 const DECRYPT: &str = "decrypt";
@@ -98,7 +103,19 @@ impl Connection {
         Ok(aead::LessSafeKey::new(key))
     }
     fn seal(&self, id: &str, data: &Value) -> Result<String> {
-        let mut bytes = serde_json::to_vec(data).map_err(|_| "invalid")?;
+        let raw = serde_json::to_vec(data).map_err(|_| "invalid")?;
+        if raw.len() > MAX_PLAIN {
+            return Err("large");
+        }
+        let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
+        encoder.write_all(&raw).map_err(|_| "invalid")?;
+        let compressed = encoder.finish().map_err(|_| "invalid")?;
+        // Use gzip whenever it shrinks the payload; gzip magic (1f 8b) never collides with JSON ('{').
+        let mut bytes = if compressed.len() < raw.len() {
+            compressed
+        } else {
+            raw
+        };
         if bytes.len() > MAX {
             return Err("large");
         }
@@ -122,7 +139,20 @@ impl Connection {
             .encryption()?
             .open_in_place(nonce, aead::Aad::from(id.as_bytes()), &mut bytes[12..])
             .map_err(|_| DECRYPT)?;
-        study(&serde_json::from_slice(plain).map_err(|_| "invalid")?)
+        let parsed: Value = if plain.starts_with(&[0x1f, 0x8b]) {
+            let mut inflated = Vec::new();
+            GzDecoder::new(&*plain)
+                .take((MAX_PLAIN + 1) as u64)
+                .read_to_end(&mut inflated)
+                .map_err(|_| "invalid")?;
+            if inflated.len() > MAX_PLAIN {
+                return Err("invalid");
+            }
+            serde_json::from_slice(&inflated).map_err(|_| "invalid")?
+        } else {
+            serde_json::from_slice(plain).map_err(|_| "invalid")?
+        };
+        study(&parsed)
     }
     fn request(&self, rid: &str, ts: u64, op: &str, id: &str, blob: &str) -> Envelope {
         let body = json!({"v":1,"op":op,"ts":ts,"rid":rid,"id":id,"blob":blob}).to_string();
@@ -254,13 +284,18 @@ pub struct Pair {
     signing: String,
 }
 
-#[derive(Default)]
+#[cfg_attr(any(windows, not(target_os = "android"), test), derive(Default))]
 pub struct Vault {
-    #[cfg(not(windows))]
+    #[cfg(all(target_os = "android", not(test)))]
+    file: crate::vault::FileVault,
+    #[cfg(all(not(windows), any(not(target_os = "android"), test)))]
     session: std::sync::Mutex<Option<Connection>>,
 }
 #[cfg(windows)]
 impl Vault {
+    pub fn open(_dir: &std::path::Path) -> Result<Self> {
+        Ok(Self::default())
+    }
     fn entry(&self) -> Result<keyring::Entry> {
         keyring::Entry::new("io.github.iseriviolet.moose", "drive-bridge-v1").map_err(|_| "vault")
     }
@@ -286,8 +321,34 @@ impl Vault {
         }
     }
 }
-#[cfg(not(windows))]
+#[cfg(all(target_os = "android", not(test)))]
 impl Vault {
+    pub fn open(dir: &std::path::Path) -> Result<Self> {
+        Ok(Self {
+            file: crate::vault::FileVault::open(dir)?,
+        })
+    }
+    fn read(&self) -> Result<Option<Connection>> {
+        let Some(value) = self.file.get("drive-bridge-v1")? else {
+            return Ok(None);
+        };
+        let (url, code) = value.split_once('\n').ok_or("vault")?;
+        Ok(Some(Connection::new(url.into(), code.into())?))
+    }
+    fn store(&self, c: Option<Connection>) -> Result<()> {
+        if let Some(c) = c {
+            let value = Zeroizing::new(format!("{}\n{}", c.url.as_str(), c.pairing.as_str()));
+            self.file.set("drive-bridge-v1", Some(&value))
+        } else {
+            self.file.set("drive-bridge-v1", None)
+        }
+    }
+}
+#[cfg(all(not(windows), any(not(target_os = "android"), test)))]
+impl Vault {
+    pub fn open(_dir: &std::path::Path) -> Result<Self> {
+        Ok(Self::default())
+    }
     // No plaintext fallback on systems without an integrated vault.
     fn read(&self) -> Result<Option<Connection>> {
         Ok(self.session.lock().map_err(|_| "vault")?.clone())
@@ -307,7 +368,7 @@ impl Vault {
 pub fn bridge_status(vault: State<'_, Vault>) -> Result<Device> {
     Ok(Device {
         paired: vault.read()?.is_some(),
-        persistent: cfg!(windows),
+        persistent: cfg!(windows) || cfg!(all(target_os = "android", not(test))),
     })
 }
 #[tauri::command]
@@ -412,7 +473,105 @@ mod tests {
         let mut bytes = B64.decode(blob).unwrap();
         bytes[15] ^= 1;
         assert!(c.open("id", &B64.encode(bytes)).is_err());
-        assert_eq!(c.seal("id", &json!("a".repeat(MAX))), Err("large"));
+        assert_eq!(c.seal("id", &json!("a".repeat(MAX_PLAIN + 1))), Err("large"));
+        // Deterministic high-entropy ASCII cannot gzip below the 2 MiB wire limit.
+        let mut state = 0x1234_5678_9abc_def0u64;
+        let alpha = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+        let incompressible: String = (0..MAX * 2)
+            .map(|_| {
+                state ^= state << 13;
+                state ^= state >> 7;
+                state ^= state << 17;
+                alpha[(state as usize) & 63] as char
+            })
+            .collect();
+        assert_eq!(c.seal("id", &json!(incompressible)), Err("large"));
+    }
+    #[test]
+    fn compressed_backups_expand_capacity_restore_legacy_and_reject_zip_bombs() {
+        let pair = bridge_generate().unwrap();
+        let c = Connection::new(URL.into(), pair.pairing).unwrap();
+        let key = c.encryption().unwrap();
+
+        // 1. Legacy uncompressed backup still opens cleanly.
+        let mut legacy_bytes = serde_json::to_vec(&data()).unwrap();
+        let nonce = random::<12>().unwrap();
+        key.seal_in_place_append_tag(
+            aead::Nonce::assume_unique_for_key(nonce),
+            aead::Aad::from(b"legacy-id".as_slice()),
+            &mut legacy_bytes,
+        )
+        .unwrap();
+        let legacy_blob = B64.encode([&nonce[..], &legacy_bytes].concat());
+        assert_eq!(c.open("legacy-id", &legacy_blob).unwrap(), data());
+
+        // 2. >2.5 MiB realistic transcript payload compresses below 2 MiB and round-trips through Apps Script.
+        let mut big = data();
+        big["lectures"] = json!([{"id":"lec1","title":"Cálculo II"}]);
+        let segs: Vec<Value> = (0..18000)
+            .map(|i| {
+                json!({
+                    "id": format!("s{i}"),
+                    "lectureId": "lec1",
+                    "startSec": i as f64 * 1.5,
+                    "endSec": i as f64 * 1.5 + 1.4,
+                    "text": format!("Segmento {i}: a derivada da função composta usa a regra da cadeia no ponto crítico.")
+                })
+            })
+            .collect();
+        big["transcripts"] = json!({"lec1": segs});
+        assert!(serde_json::to_vec(&big).unwrap().len() > MAX + 500_000);
+        let id = hex(&random::<16>().unwrap());
+        let blob = c.seal(&id, &big).unwrap();
+        assert!(blob.len() <= 2_796_240);
+
+        let ts = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_millis() as u64;
+        let rids: [String; 2] = std::array::from_fn(|_| hex(&random::<16>().unwrap()));
+        let req = json!({"key":pair.signing,"requests":[
+            c.request(&rids[0], ts, "put", &id, &blob),
+            c.request(&rids[1], ts, "get", &id, "")
+        ]});
+        let mut task = Command::new("node")
+            .arg(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../tests/apps-script.mjs"
+            ))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        task.stdin
+            .take()
+            .unwrap()
+            .write_all(&serde_json::to_vec(&req).unwrap())
+            .unwrap();
+        let output = task.wait_with_output().unwrap();
+        assert!(output.status.success());
+        let replies: Vec<Value> = serde_json::from_slice(&output.stdout).unwrap();
+        let downloaded: Download = c
+            .verify(&rids[1], &serde_json::to_vec(&replies[1]).unwrap())
+            .unwrap();
+        assert_eq!(c.open(&downloaded.id, &downloaded.blob).unwrap(), big);
+
+        // 3. Zip-bomb (>16 MiB inflated) is rejected.
+        let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
+        encoder.write_all(&vec![b' '; MAX_PLAIN + 4096]).unwrap();
+        let mut bomb = encoder.finish().unwrap();
+        assert!(bomb.len() < MAX);
+        let bomb_nonce = random::<12>().unwrap();
+        c.encryption()
+            .unwrap()
+            .seal_in_place_append_tag(
+                aead::Nonce::assume_unique_for_key(bomb_nonce),
+                aead::Aad::from(b"bomb-id".as_slice()),
+                &mut bomb,
+            )
+            .unwrap();
+        let bomb_blob = B64.encode([&bomb_nonce[..], &bomb].concat());
+        assert_eq!(c.open("bomb-id", &bomb_blob), Err("invalid"));
     }
     #[test]
     fn native_to_real_script_and_back_using_fake_drive() {

@@ -153,6 +153,21 @@
   color: var(--foreground-secondary);
   gap: 6px;
 }
+.stop-btn {
+  background: var(--surface-hover);
+  color: var(--foreground);
+  border: 1px solid var(--line);
+}
+.stop-btn:hover,
+.stop-btn:focus-visible {
+  background: var(--border);
+  border-color: var(--foreground-secondary);
+}
+.stop-btn svg {
+  fill: currentColor;
+  width: 14px;
+  height: 14px;
+}
 @media (prefers-reduced-motion: reduce) {
   .bubble-pending,
   .typing-dots i,

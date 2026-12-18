@@ -169,7 +169,7 @@ export function DrivePanel({guard, guardNotice = ''}: {guard?:(locked:boolean)=>
   }
   return <section className="drive-panel" aria-label="Backups">
     <h3 className="row"><Cloud /> Google Drive</h3>
-    <p>Moose saves on this device first. A manual backup includes your timetable, lecture details, transcripts, markers and chats (up to 2 MiB). Audio, unfinished recordings, API keys and device settings stay here.</p>
+    <p>Moose saves on this device first. A manual backup includes your timetable, lecture details, transcripts, markers and chats (up to 2 MiB compressed, up to 16 MiB of text). Audio, unfinished recordings, API keys and device settings stay here.</p>
     <div className="notice row between"><span>{saveStatus}</span><b>{device?.paired ? 'Paired' : 'Local only'}</b></div>
     <div role="status" className="drive-feedback">
       {busy || status || (error && <span className="error">{error}</span>)}

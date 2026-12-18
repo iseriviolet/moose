@@ -43,6 +43,43 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: moose-android-arm64-preview
-          path: src-tauri/gen/android/app/build/outputs/apk/**/*.apk
+          path: src-tauri/gen/android/app/build/outputs/apk/**/debug/*.apk
           if-no-files-found: error
           retention-days: 7
+      - name: build and sign arm64 release apk when signing secrets exist
+        if: >-
+          secrets.ANDROID_KEYSTORE_BASE64 != '' &&
+          secrets.ANDROID_KEYSTORE_PASSWORD != '' &&
+          secrets.ANDROID_KEY_ALIAS != '' &&
+          secrets.ANDROID_KEY_PASSWORD != ''
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          npm run tauri -- android build --ci --apk --target aarch64
+          tools_dir="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          unsigned="$(find src-tauri/gen/android/app/build/outputs/apk -path '*/release/*.apk' | head -1)"
+          test -n "$unsigned"
+          ks="$(mktemp /tmp/moose-ks.XXXXXX.jks)"
+          trap 'rm -f "$ks"' EXIT
+          printf '%s' "$KEYSTORE_B64" | base64 -d > "$ks"
+          aligned="/tmp/moose-aligned.apk"
+          out="src-tauri/gen/android/app/build/outputs/apk/moose-android-arm64-release.apk"
+          "$tools_dir/zipalign" -f -p 4 "$unsigned" "$aligned"
+          "$tools_dir/apksigner" sign --ks "$ks" --ks-pass "env:KEYSTORE_PASS" --ks-key-alias "$KEY_ALIAS" --key-pass "env:KEY_PASS" --out "$out" "$aligned"
+          "$tools_dir/apksigner" verify "$out"
+          rm -f "$aligned"
+      - uses: actions/upload-artifact@v7
+        if: >-
+          secrets.ANDROID_KEYSTORE_BASE64 != '' &&
+          secrets.ANDROID_KEYSTORE_PASSWORD != '' &&
+          secrets.ANDROID_KEY_ALIAS != '' &&
+          secrets.ANDROID_KEY_PASSWORD != ''
+        with:
+          name: moose-android-arm64-release
+          path: src-tauri/gen/android/app/build/outputs/apk/moose-android-arm64-release.apk
+          if-no-files-found: error
+          retention-days: 30

@@ -3,7 +3,7 @@ import { Check, KeyRound, LockKeyhole, Moon, Sun, Trash2 } from 'lucide-react'
 import { DrivePanel } from './DrivePanel'
 import { defaultLanguage, defaultModel, providers } from './model'
 import { blankStudy, languages } from './desktop'
-import { problem, providerKeys } from './native'
+import { defaultCapabilities, problem, providerKeys } from './native'
 import { Choice, go, Sheet, useStore } from './shared'
 import type { AppSettings, Provider } from './contract'
 
@@ -50,11 +50,13 @@ function KeyField({provider,name,detail}:{provider:Provider;name:string;detail:s
 }
 
 function DeviceKeys() {
-  const {keys,keyError,checkKeys,keyBusy}=useStore()
+  const {keys,keyError,checkKeys,keyBusy,caps = defaultCapabilities}=useStore()
   return <>
     <h3 className="row"><LockKeyhole/>Device keys</h3>
     <p>{!keys ? 'Checking the device vault…' : keys.persistent
-      ? 'Windows Credential Manager keeps your keys on this PC. They stay out of your library and Drive backups.'
+      ? caps.platform === 'android'
+        ? 'Encrypted app storage keeps your keys on this phone. They stay out of your library and Drive backups.'
+        : 'Windows Credential Manager keeps your keys on this PC. They stay out of your library and Drive backups.'
       : 'Keys last only until you close this app. They stay out of your library and backups.'}</p>
     {keyError && <div className="notice error" role="alert">{keyError}
       <button className="text-link" disabled={!!keyBusy} onClick={checkKeys}>Check vault again</button></div>}

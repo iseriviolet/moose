@@ -8,6 +8,13 @@ use std::{
     time::Duration,
 };
 pub fn reply(status: u16, value: Value) -> (Api, JoinHandle<(String, Vec<u8>)>) {
+    reply_raw(status, "application/json", vec![value.to_string()])
+}
+pub fn reply_raw(
+    status: u16,
+    content_type: &'static str,
+    chunks: Vec<String>,
+) -> (Api, JoinHandle<(String, Vec<u8>)>) {
     let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
     let api = Api::local(listener.local_addr().unwrap());
     let t = thread::spawn(move || {
@@ -29,8 +36,20 @@ pub fn reply(status: u16, value: Value) -> (Api, JoinHandle<(String, Vec<u8>)>) 
         }
         let mut body = vec![0; n];
         reader.read_exact(&mut body).unwrap();
-        let json = value.to_string();
-        write!(s,"HTTP/1.1 {status} fixture\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{json}",json.len()).unwrap();
+        let multi = chunks.len() > 1;
+        let _ = write!(
+            s,
+            "HTTP/1.1 {status} fixture\r\nContent-Type: {content_type}\r\nConnection: close\r\n\r\n"
+        );
+        let _ = s.flush();
+        for (i, chunk) in chunks.iter().enumerate() {
+            if i > 0 && multi {
+                thread::sleep(Duration::from_millis(12));
+            }
+            if s.write_all(chunk.as_bytes()).is_err() || s.flush().is_err() {
+                break;
+            }
+        }
         (headers, body)
     });
     (api, t)

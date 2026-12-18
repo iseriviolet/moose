@@ -133,6 +133,13 @@ test('tutor and brief wait for committed revision and never trigger a backup',as
  await Promise.all([save,db.ask({question:'why?'}),db.brief('l',undefined,true)])
  assert.deepEqual(seen,[['tutor_ask',{expected:2,request:{question:'why?'}}],
    ['lecture_brief',{expected:2,lectureId:'l',model:undefined,localOnly:true}]])
+ const cancelled=[]
+ const dbCancel=createLibrary(async(cmd,args)=>{
+   if(cmd==='tutor_cancel'){cancelled.push(args);return}
+   return call(cmd,args)
+ })
+ await dbCancel.cancelAsk('req-1')
+ assert.deepEqual(cancelled,[{requestId:'req-1'}])
 })
 
 test('delete saves first, removes only the matching audio and keeps chat references valid',async()=>{

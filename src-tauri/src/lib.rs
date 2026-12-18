@@ -5,16 +5,43 @@ mod mock;
 mod providers;
 mod storage;
 mod tutor;
+#[cfg(any(target_os = "android", test))]
+mod vault;
 use tauri::Manager;
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Capabilities {
+    platform: &'static str,
+    capture: bool,
+    import_tools: bool,
+}
+
+#[tauri::command]
+fn app_capabilities() -> Capabilities {
+    Capabilities {
+        platform: if cfg!(windows) {
+            "windows"
+        } else if cfg!(target_os = "android") {
+            "android"
+        } else {
+            "other"
+        },
+        capture: cfg!(windows),
+        import_tools: !cfg!(target_os = "android"),
+    }
+}
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .setup(|app| {
-            app.manage(bridge::Vault::default());
-            app.manage(providers::Keys::default());
             let folder = app.path().app_local_data_dir()?;
             std::fs::create_dir_all(&folder)?;
+            let vault_dir = folder.join(".vault");
+            app.manage(bridge::Vault::open(&vault_dir).map_err(std::io::Error::other)?);
+            app.manage(providers::Keys::open(&vault_dir).map_err(std::io::Error::other)?);
+            app.manage(tutor::TutorCancel::default());
             app.manage(
                 audio::Recorder::open(folder.join("audio-v1")).map_err(std::io::Error::other)?,
             );
@@ -25,6 +52,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            app_capabilities,
             providers::provider_key_status,
             providers::provider_key_store,
             providers::provider_key_clear,
@@ -46,6 +74,7 @@ pub fn run() {
             audio::transcribe_read,
             audio::transcribe_retry,
             tutor::tutor_ask,
+            tutor::tutor_cancel,
             tutor::lecture_brief,
             storage::library_read,
             storage::library_write,
