@@ -520,6 +520,14 @@ test('Android mode enables recording with Drive sync and adapts ImportSheet and 
   assert.match(todayDesktop, /Start recording/)
   const settingsDesktop = render(ui.Settings, {}, { keys, modal: 'keys' })
   assert.match(settingsDesktop, /Windows Credential Manager/)
+
+  const linuxCaps = { platform: 'linux', capture: true, importTools: true }
+  const todayLinux = render(ui.Today, {}, { caps: linuxCaps, keys })
+  assert.match(todayLinux, /Start recording/)
+  assert.match(todayLinux, /import-button/)
+  const settingsLinux = render(ui.Settings, {}, { caps: linuxCaps, keys, modal: 'keys' })
+  assert.match(settingsLinux, /Encrypted local storage keeps your keys on this computer/)
+  assert.doesNotMatch(settingsLinux, /Windows Credential Manager/)
 })
 
 test('patch-android adds RECORD_AUDIO manifest entries idempotently and patches MainActivity.kt', () => {

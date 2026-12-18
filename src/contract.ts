@@ -187,7 +187,7 @@ export type LectureBrief = Pick<Lecture, 'title' | 'topicTags' | 'briefBullets'>
   source: 'local' | 'openrouter'
 }
 export interface AppCapabilities {
-  platform: 'windows' | 'android' | 'other'
+  platform: 'windows' | 'linux' | 'android' | 'other'
   capture: boolean
   importTools: boolean
 }

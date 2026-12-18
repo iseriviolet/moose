@@ -30,6 +30,7 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "category": "Education",
     "windows": { "nsis": { "installMode": "currentUser", "startMenuFolder": "moose" } },
     "icon": [
       "icons/32x32.png",

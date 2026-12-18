@@ -25,11 +25,21 @@ pub struct KeyStatus {
     persistent: bool,
 }
 
-#[cfg_attr(any(windows, test, not(target_os = "android")), derive(Default))]
+#[cfg_attr(
+    any(
+        windows,
+        test,
+        not(any(target_os = "android", target_os = "linux"))
+    ),
+    derive(Default)
+)]
 pub struct Keys {
-    #[cfg(all(target_os = "android", not(test)))]
+    #[cfg(all(any(target_os = "android", target_os = "linux"), not(test)))]
     file: crate::vault::FileVault,
-    #[cfg(any(test, all(not(windows), not(target_os = "android"))))]
+    #[cfg(any(
+        test,
+        all(not(windows), not(target_os = "android"), not(target_os = "linux"))
+    ))]
     memory: std::sync::Mutex<[Option<Secret>; 2]>,
 }
 // Tests deliberately never open a real credential store.
@@ -66,7 +76,7 @@ impl Keys {
         }
     }
 }
-#[cfg(all(target_os = "android", not(test)))]
+#[cfg(all(any(target_os = "android", target_os = "linux"), not(test)))]
 impl Keys {
     pub fn open(dir: &std::path::Path) -> Result<Self> {
         Ok(Self {
@@ -86,7 +96,10 @@ impl Keys {
         self.file.set(Self::key_name(p), key.as_deref().map(String::as_str))
     }
 }
-#[cfg(any(test, all(not(windows), not(target_os = "android"))))]
+#[cfg(any(
+    test,
+    all(not(windows), not(target_os = "android"), not(target_os = "linux"))
+))]
 impl Keys {
     pub fn open(_dir: &std::path::Path) -> Result<Self> {
         Ok(Self::default())
@@ -104,7 +117,8 @@ impl Keys {
         Ok(KeyStatus {
             deepgram: self.get(Deepgram)?.is_some(),
             openrouter: self.get(OpenRouter)?.is_some(),
-            persistent: cfg!(all(windows, not(test))) || cfg!(all(target_os = "android", not(test))),
+            persistent: cfg!(all(windows, not(test)))
+                || cfg!(all(any(target_os = "android", target_os = "linux"), not(test))),
         })
     }
     fn save(&self, p: Provider, key: String) -> Result<KeyStatus> {

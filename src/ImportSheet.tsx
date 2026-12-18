@@ -17,16 +17,19 @@ const tabs = [
 ] as const
 type Source = typeof tabs[number]['id']
 
-function ToolsGuide({tools, error, check}: {tools?: MediaToolsStatus; error: string; check: () => void}) {
+function ToolsGuide({tools, error, check, platform}: {tools?: MediaToolsStatus; error: string; check: () => void; platform: string}) {
   if (!error && (!tools || (tools.ffmpeg && tools.ytdlp))) return null
+  const linux = platform === 'linux'
   return (
     <div className="tools-guide fine" role="status">
-      {error || 'Run the missing setup commands in Windows Terminal, then check again.'}
+      {error || (linux
+        ? 'Install the missing media tools with your package manager (for example on Fedora), then check again.'
+        : 'Run the missing setup commands in Windows Terminal, then check again.')}
       {tools && !tools.ytdlp && <div>For YouTube links
-        <code>winget install -e --id yt-dlp.yt-dlp --source winget</code>
+        <code>{linux ? 'sudo dnf install yt-dlp' : 'winget install -e --id yt-dlp.yt-dlp --source winget'}</code>
       </div>}
       {tools && !tools.ffmpeg && <div>For audio conversion
-        <code>winget install -e --id yt-dlp.FFmpeg --source winget</code>
+        <code>{linux ? 'sudo dnf install ffmpeg' : 'winget install -e --id yt-dlp.FFmpeg --source winget'}</code>
       </div>}
       <button type="button" className="text-link" onClick={check}><RefreshCw/>Check again</button>
     </div>
@@ -392,7 +395,7 @@ export function ImportSheet({subjectId}: {subjectId: string}) {
               </button>
             ))}
           </div>
-          <ToolsGuide tools={tools} error={toolError} check={() => check(attempt + 1)}/>
+          <ToolsGuide tools={tools} error={toolError} check={() => check(attempt + 1)} platform={caps.platform}/>
           <div className="import-input" role="tabpanel" id="import-source" aria-labelledby={'tab-' + tab}>
             {file ? <>
               <div className={'file-drop' + (dragging ? ' over' : '')}>
@@ -401,7 +404,7 @@ export function ImportSheet({subjectId}: {subjectId: string}) {
                 <span className="fine">{formats.map(f => '.' + f).join(', ')}</span>
               </div>
               <label>File path
-                <input value={path} placeholder="Use “Copy as path” in File Explorer" spellCheck={false}
+                <input value={path} placeholder={caps.platform === 'linux' ? 'Drop a file here or paste its full path' : 'Use “Copy as path” in File Explorer'} spellCheck={false}
                   onChange={e => {
                     const value = e.target.value
                     // Preserve a space as it is being typed in a folder name.

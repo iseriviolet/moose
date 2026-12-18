@@ -284,11 +284,21 @@ pub struct Pair {
     signing: String,
 }
 
-#[cfg_attr(any(windows, not(target_os = "android"), test), derive(Default))]
+#[cfg_attr(
+    any(
+        windows,
+        not(any(target_os = "android", target_os = "linux")),
+        test
+    ),
+    derive(Default)
+)]
 pub struct Vault {
-    #[cfg(all(target_os = "android", not(test)))]
+    #[cfg(all(any(target_os = "android", target_os = "linux"), not(test)))]
     file: crate::vault::FileVault,
-    #[cfg(all(not(windows), any(not(target_os = "android"), test)))]
+    #[cfg(all(
+        not(windows),
+        any(not(any(target_os = "android", target_os = "linux")), test)
+    ))]
     session: std::sync::Mutex<Option<Connection>>,
 }
 #[cfg(windows)]
@@ -321,7 +331,7 @@ impl Vault {
         }
     }
 }
-#[cfg(all(target_os = "android", not(test)))]
+#[cfg(all(any(target_os = "android", target_os = "linux"), not(test)))]
 impl Vault {
     pub fn open(dir: &std::path::Path) -> Result<Self> {
         Ok(Self {
@@ -344,7 +354,10 @@ impl Vault {
         }
     }
 }
-#[cfg(all(not(windows), any(not(target_os = "android"), test)))]
+#[cfg(all(
+    not(windows),
+    any(not(any(target_os = "android", target_os = "linux")), test)
+))]
 impl Vault {
     pub fn open(_dir: &std::path::Path) -> Result<Self> {
         Ok(Self::default())
@@ -368,7 +381,8 @@ impl Vault {
 pub fn bridge_status(vault: State<'_, Vault>) -> Result<Device> {
     Ok(Device {
         paired: vault.read()?.is_some(),
-        persistent: cfg!(windows) || cfg!(all(target_os = "android", not(test))),
+        persistent: cfg!(windows)
+            || cfg!(all(any(target_os = "android", target_os = "linux"), not(test))),
     })
 }
 #[tauri::command]

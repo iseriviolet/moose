@@ -7,6 +7,7 @@ moose is a local-first study library. record a class, import a youtube video or 
 - **live tutor streaming & thought disclosure**: sending a question shows your message bubble right away, streams OpenRouter SSE tokens and live steps/reasoning into the conversation (with JSON fallback and a fast-typing reveal), adds a **stop** button to cancel generation, and provides a collapsible dropdown for the tutor's train of thought and steps.
 - **compressed drive backups**: study text is gzip-compressed before aes-256-gcm encryption, supporting up to 2 mib compressed (up to 16 mib raw study text) while staying compatible with older uncompressed backups and existing apps script deployments.
 - **android companion & mic recording**: adds an encrypted local device vault (`src-tauri/src/vault.rs`) so api keys and drive pairing persist across restarts on android, enables live microphone recording via `cpal` AAudio (android 8.0+ / api 26) with runtime `RECORD_AUDIO` permission patched by `tools/patch-android.mjs`, adapts today, import, and settings for mobile use, and supports optional signed release apk builds in `.github/workflows/android.yml`.
+- **linux (fedora / kde) support**: enables ALSA/PipeWire microphone recording, reuses the encrypted local device vault, adds Fedora `dnf` import guidance and KDE launcher categorization (`Education`), and adds `.github/workflows/linux.yml` to build `.rpm` and `.deb` packages.
 - **today quick edit & fox banner**: edit any subject directly from the today **record under** dropdown, plus a clean fox banner refinement.
 
 ## new in 0.4.2
@@ -53,7 +54,15 @@ the executable is `src-tauri/target/release/moose.exe`. find the installer under
 
 ### android
 
-`.github/workflows/android.yml` builds a preview apk for 64-bit arm phones on a manual trigger or push to `main`. it generates the tauri android project, copies the approved adaptive icons, patches microphone permissions with `tools/patch-android.mjs`, and uploads an arm64 debug apk (`moose-android-arm64-preview`). android stores api keys and drive pairing in an encrypted local app vault (`src-tauri/src/vault.rs`), supports live microphone recording via AAudio (android 8.0+ / api 26), and adapts today, import, and settings for mobile use. if `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD` secrets are configured in github actions, the workflow also builds, zipaligns, and signs `moose-android-arm64-release.apk`. linux remains unverified.
+`.github/workflows/android.yml` builds a preview apk for 64-bit arm phones on a manual trigger or push to `main`. it generates the tauri android project, copies the approved adaptive icons, patches microphone permissions with `tools/patch-android.mjs`, and uploads an arm64 debug apk (`moose-android-arm64-preview`). android stores api keys and drive pairing in an encrypted local app vault (`src-tauri/src/vault.rs`), supports live microphone recording via AAudio (android 8.0+ / api 26), and adapts today, import, and settings for mobile use. if `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD` secrets are configured in github actions, the workflow also builds, zipaligns, and signs `moose-android-arm64-release.apk`.
+
+### linux (fedora / kde)
+
+`.github/workflows/linux.yml` builds `moose-linux-rpm` (for fedora) and `moose-linux-deb` (for debian/ubuntu) on a manual trigger or push to `main`.
+
+- install on fedora: `sudo dnf install ./moose-*.rpm` (or open it in kde discover). moose appears under **education** in the application launcher.
+- optional import tools: `sudo dnf install yt-dlp ffmpeg` (enable rpm fusion free if `ffmpeg` is not in your default repos).
+- if kde wayland with an nvidia gpu shows a blank or flickering webview window, launch with `WEBKIT_DISABLE_DMABUF_RENDERER=1 moose`.
 
 ### credits
 

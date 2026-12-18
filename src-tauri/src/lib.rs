@@ -5,7 +5,7 @@ mod mock;
 mod providers;
 mod storage;
 mod tutor;
-#[cfg(any(target_os = "android", test))]
+#[cfg(any(target_os = "android", target_os = "linux", test))]
 mod vault;
 use tauri::Manager;
 
@@ -24,10 +24,12 @@ fn app_capabilities() -> Capabilities {
             "windows"
         } else if cfg!(target_os = "android") {
             "android"
+        } else if cfg!(target_os = "linux") {
+            "linux"
         } else {
             "other"
         },
-        capture: cfg!(any(windows, target_os = "android")),
+        capture: cfg!(any(windows, target_os = "android", target_os = "linux")),
         import_tools: !cfg!(target_os = "android"),
     }
 }
