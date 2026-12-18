@@ -304,10 +304,20 @@ test('recoverSession preserves cloud transcribe mode, language, and Deepgram dis
       ui.createElement(ui.Today),
     ),
   )
-  assert.match(html, /Deepgram Nova-3 · en-US/)
-  assert.match(html, /1\/1 parts transcribed/)
+  assert.match(html, /Recovered · paused - en-US/)
   assert.match(html, /Transcript progress · 1 of 1 part/)
+  assert.doesNotMatch(html, /capture-meta/)
+  assert.doesNotMatch(html, /Deepgram Nova-3 · en-US/)
   assert.doesNotMatch(html, /Local only · no cloud upload/)
+
+  const localHtml = ui.renderToStaticMarkup(
+    ui.createElement(
+      ui.Context.Provider,
+      { value: mockStore(localRecovered, { capture: { reports: { 'rec-local-1': localStatus }, recovery: true } }) },
+      ui.createElement(ui.Today),
+    ),
+  )
+  assert.match(localHtml, /Recovered · paused - Local/)
 })
 
 test('Today hides Ask tutor about last class on an empty desk and shows it when lectures exist', () => {

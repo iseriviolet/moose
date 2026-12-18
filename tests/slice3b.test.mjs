@@ -223,6 +223,7 @@ test('Tutor citations are collapsed by default with accessible disclosure and re
   assert.match(threadHtml, /class="visual-pill"/)
   assert.match(threadHtml, /Visual studio/)
   assert.match(threadHtml, /aria-expanded="false"/)
+  assert.doesNotMatch(threadHtml, /Scoped to /)
 })
 
 test('Tutor collapses its studio into a labelled toggle, keeps the plot mounted, and leaves the graph links usable', () => {

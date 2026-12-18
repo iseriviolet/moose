@@ -444,11 +444,6 @@ details[open] > summary svg:last-child {
   justify-items: center;
   gap: 16px;
 }
-.composer > .fine {
-  display: block;
-  margin-top: 8px;
-  font-size: 12px;
-}
 .question {
   padding: 9px 11px;
   border-radius: 14px;

@@ -677,5 +677,6 @@ dialog.visual-modal .plot {
     display: grid;
     grid-template-columns: 1fr;
     gap: 12px;
+    width: 100%;
   }
 }

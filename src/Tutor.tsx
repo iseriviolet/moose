@@ -822,14 +822,6 @@ export function Tutor() {
                 />
               )}
             </div>
-            <span className="fine">
-              {pinned
-                ? `Scoped to ${pinned.title}`
-                : subjectId
-                  ? `Scoped to ${subject(db, subjectId)?.name ?? 'subject'}`
-                  : 'All subjects'}{' '}
-              · {model}
-            </span>
           </form>
         </section>
         {activeVisuals.length > 0 && activeVisualMsg && (

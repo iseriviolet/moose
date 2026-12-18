@@ -392,7 +392,7 @@ function Capture() {
   const cloudSession = report ? report.transcribe : !!session?.transcribe
   const sessionLanguage = report?.language || session?.language || defaultLanguage
   const warnCloudDiscard = discardCloudWarning(session?.transcribe, report)
-  const statusLabel = session
+  const statusBase = session
     ? active
       ? 'Recording'
       : capture.recovery
@@ -403,6 +403,9 @@ function Capture() {
       : chosen
         ? 'Selected subject'
         : 'Unscheduled class'
+  const statusLabel = session
+    ? `${statusBase} - ${cloudSession ? sessionLanguage : 'Local'}`
+    : statusBase
 
   return (
     <section className={'capture' + (session ? ' in-progress' : '')} aria-label="Field recorder">
@@ -420,30 +423,20 @@ function Capture() {
           </button>
         )}
         {session ? (
-          <>
-            <div className="recording-time row">
-              <Timer />
-              <span className={'wave' + (active ? ' moving' : '')} aria-hidden="true">
-                {Array.from({ length: 28 }, (_, i) => (
-                  <i
-                    key={i}
-                    style={{
-                      height: 4 + Math.abs(Math.sin(i * 52) * Math.cos(i * 0.24)) * 23,
-                      animationDelay: -i * 0.046 + 's',
-                    }}
-                  />
-                ))}
-              </span>
-            </div>
-            <div className="fine capture-meta">
-              {cloudSession
-                ? `Deepgram Nova-3 · ${sessionLanguage}`
-                : 'Local only · no cloud upload'}
-              {report && report.chunks > 0
-                ? ` · ${report.completed}/${report.chunks} parts transcribed`
-                : ''}
-            </div>
-          </>
+          <div className="recording-time row">
+            <Timer />
+            <span className={'wave' + (active ? ' moving' : '')} aria-hidden="true">
+              {Array.from({ length: 28 }, (_, i) => (
+                <i
+                  key={i}
+                  style={{
+                    height: 4 + Math.abs(Math.sin(i * 52) * Math.cos(i * 0.24)) * 23,
+                    animationDelay: -i * 0.046 + 's',
+                  }}
+                />
+              ))}
+            </span>
+          </div>
         ) : (
           <div className="class-detail row">
             {slot ? (

@@ -228,6 +228,7 @@
   .reader-grid {
     display: flex;
     flex-direction: column;
+    align-items: stretch;
   }
   .reader-side {
     display: flex;
@@ -308,18 +309,40 @@
   }
 }
 @media (max-width: 760px) {
+  .tutor-page {
+    min-height: 100dvh;
+    display: flex;
+    flex-direction: column;
+  }
+  .tutor-page .page,
+  .tutor-page .tutor {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
   .tutor-grid {
-    grid-template-columns: 1fr;
-    gap: 22px;
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    gap: 14px;
   }
   .conversation {
     height: auto;
     display: contents;
   }
   .feed {
+    order: 1;
+    flex: 1 0 auto;
     overflow: visible;
     max-height: none;
     padding-right: 5px;
+  }
+  .tutor-studio-slot {
+    order: 2;
+  }
+  .tutor-error {
+    order: 3;
   }
   .bubble {
     scroll-margin-top: 15px;
@@ -333,14 +356,12 @@
     max-width: 470px;
   }
   .composer {
-    grid-row: 3/4;
-    position: static;
+    order: 4;
+    position: sticky;
+    bottom: var(--foot, 0px);
     background: var(--background);
-    padding-top: 10px;
+    padding: 8px 0 10px;
     z-index: 2;
-  }
-  .empty-chat .composer {
-    grid-row: 2;
   }
   .graph .plot {
     max-height: 295px;
@@ -360,6 +381,13 @@
   }
   main {
     padding-bottom: calc(var(--foot) + 26px);
+  }
+  main.tutor-page {
+    padding-bottom: var(--foot);
+  }
+  .tutor-page .page-heading {
+    padding: 12px 0 10px;
+    min-height: 52px;
   }
   .sidebar {
     inset: auto 0 0 0;
@@ -690,10 +718,7 @@
     font-size: 14px;
   }
   .tutor-grid {
-    margin-top: 15px;
-  }
-  .composer {
-    padding-bottom: 8px;
+    margin-top: 10px;
   }
   html {
     scroll-padding-bottom: calc(70px + env(safe-area-inset-bottom));
@@ -776,6 +801,8 @@
   }
   .recording-time {
     flex-direction: column;
+    height: auto;
+    min-height: 24px;
     gap: 9px;
     align-items: flex-start;
   }
