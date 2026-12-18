@@ -14,6 +14,7 @@ import {
   Link2,
   MessageCircle,
   Pause,
+  Pencil,
   Play,
   RefreshCw,
   RotateCcw,
@@ -39,7 +40,7 @@ import {
 import type { ChatVisual, Lecture, LectureBrief, Marker, MarkerKind, TranscriptSegment } from './contract'
 import { library, problem as describeError, recorder } from './native'
 import { Circle, go, IconButton, Label, SourceInfo, useStore } from './shared'
-import { markPlayback } from './desktop'
+import { editTranscriptSegment, markPlayback } from './desktop'
 import { audioFilename, youtubeLink } from './imports'
 import { SafeInlineMath } from './markdown'
 import { QuickPlot, VisualStudio } from './visuals'
@@ -223,6 +224,19 @@ export function Reader() {
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [deleting, setDeleting] = useState(false)
 
+  // Inline transcript editing state
+  const [editingSegId, setEditingSegId] = useState('')
+  const [editingSegText, setEditingSegText] = useState('')
+  const canEditTranscript = !isPractice(db, l.id) && !locked
+
+  function saveSegmentEdit(segmentId: string) {
+    if (!editingSegText.trim()) return
+    change((d) => editTranscriptSegment(d, l.id, segmentId, editingSegText))
+    setEditingSegId('')
+    setEditingSegText('')
+    toast('Transcript updated')
+  }
+
   const audioRef = useRef<HTMLAudioElement>(null)
   const videoRef = useRef<HTMLVideoElement>(null)
   const ytFrameRef = useRef<HTMLIFrameElement>(null)
@@ -258,6 +272,8 @@ export function Reader() {
     setPlaying(false)
     setYtPlaying(false)
     setVideoOpen(true)
+    setEditingSegId('')
+    setEditingSegText('')
 
     if (isSample) {
       const sampleAudio = recording(db, l.id)
@@ -977,14 +993,83 @@ export function Reader() {
                     key={r.id}
                     className={'segment' + (active?.id === r.id ? ' current' : '')}
                   >
-                    <button
-                      className="jump"
-                      onClick={() => seek(r.startSec)}
-                      aria-current={active?.id === r.id ? 'true' : undefined}
-                    >
-                      <time>{clock(r.startSec)}</time>
-                      <span>{r.text}</span>
-                    </button>
+                    {editingSegId === r.id ? (
+                      <form
+                        className="segment-editor"
+                        onSubmit={(e) => {
+                          e.preventDefault()
+                          saveSegmentEdit(r.id)
+                        }}
+                      >
+                        <button
+                          type="button"
+                          className="segment-editor-time"
+                          onClick={() => seek(r.startSec)}
+                          title="Jump to timestamp"
+                        >
+                          {clock(r.startSec)}
+                        </button>
+                        <div className="segment-editor-body">
+                          <textarea
+                            aria-label="Edit transcript line"
+                            rows={2}
+                            maxLength={2000}
+                            value={editingSegText}
+                            autoFocus
+                            onChange={(e) => setEditingSegText(e.target.value)}
+                            onKeyDown={(e) => {
+                              if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+                                e.preventDefault()
+                                saveSegmentEdit(r.id)
+                              } else if (e.key === 'Escape') {
+                                e.preventDefault()
+                                setEditingSegId('')
+                              }
+                            }}
+                          />
+                          <div className="segment-editor-actions row">
+                            <button type="submit" className="primary" disabled={!editingSegText.trim()}>
+                              Save
+                            </button>
+                            <button
+                              type="button"
+                              className="text-link"
+                              onClick={() => {
+                                setEditingSegId('')
+                                setEditingSegText('')
+                              }}
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        </div>
+                      </form>
+                    ) : (
+                      <div className="segment-row">
+                        <button
+                          className="jump"
+                          onClick={() => seek(r.startSec)}
+                          aria-current={active?.id === r.id ? 'true' : undefined}
+                        >
+                          <time>{clock(r.startSec)}</time>
+                          <span>{r.text}</span>
+                        </button>
+                        {canEditTranscript && (
+                          <button
+                            type="button"
+                            className="icon segment-edit"
+                            aria-label={'Edit transcript at ' + clock(r.startSec)}
+                            title="Edit line"
+                            onClick={() => {
+                              setEditingSegId(r.id)
+                              setEditingSegText(r.text)
+                            }}
+                          >
+                            <Pencil aria-hidden="true" />
+                          </button>
+                        )}
+                      </div>
+                    )}
                     {(mappedMarkers.get(r.id) ?? [])
                       .filter((m) => filter === 'all' || m.kind === filter)
                       .map((m) => (

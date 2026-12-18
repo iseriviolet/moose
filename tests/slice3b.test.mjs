@@ -339,6 +339,9 @@ test('Reader gates video strictly to video lessons and validates 11-char YouTube
   assert.match(ytHtml, /Graphs &amp; visuals/)
   assert.match(ytHtml, /Lecture graphs \(1\)/)
   assert.match(ytHtml, /Hole at x = 1/)
+  assert.match(ytHtml, /aria-label="Edit transcript at 00:00"/)
+  assert.match(ytHtml, /class="segment-row"/)
+  assert.doesNotMatch(ytHtml, /<button[^>]*class="jump"[^>]*>(?:(?!<\/button>)[\s\S])*?<button/)
   assert.doesNotMatch(ytHtml, /<script/i)
 
   // Mic recordings and audio-only files NEVER render a video box

@@ -116,6 +116,7 @@ export function checkedStudy(value: unknown): Study {
     const lecture = lectures.find(l => l.id === id)
     if (!lecture || !Array.isArray(lines) || lines.some((s,i) =>
       !s || !text(s.id) || !s.id || s.lectureId !== id || !text(s.text) ||
+      (s.edited !== undefined && typeof s.edited !== 'boolean') ||
       !Number.isFinite(s.startSec) || !Number.isFinite(s.endSec) ||
       s.startSec < 0 || s.endSec < s.startSec || s.endSec > lecture.durationSec + 0.01 ||
       (i > 0 && lines[i-1].startSec > s.startSec)) ||

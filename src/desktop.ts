@@ -1,6 +1,6 @@
 import { validVisual } from './visualContract'
 import type { ChatMessage, ChatThread, Lecture, MarkerKind, RecordingStatus, Subject, Transcription, TutorAnswer } from './contract'
-import { counts, defaultLanguage, defaultModel, iso, startSession, uid, type Library } from './model'
+import { counts, defaultLanguage, defaultModel, isPractice, iso, startSession, transcript, uid, type Library } from './model'
 
 // Migration is local to the desktop. Old demo flags never count as provider credentials.
 export function desktopLibrary(db: Library): Library {
@@ -92,6 +92,26 @@ export function markPlayback(db: Library, lectureId: string, kind: MarkerKind, a
   return {...db, markers, lectures:db.lectures.map(l => l.id === lectureId ? {...l, markerCount} : l)}
 }
 
+export function editTranscriptSegment(
+  db: Library,
+  lectureId: string,
+  segmentId: string,
+  nextText: string,
+): Library {
+  if (!db.lectures.some(l => l.id === lectureId) || isPractice(db, lectureId)) return db
+  const cleaned = nextText
+    .replace(/\r\n|\r|\n/g, ' ')
+    .replace(/\p{Cc}/gu, '')
+    .trim()
+    .slice(0, 2000)
+  if (!cleaned) return db
+  const base = db.transcripts[lectureId]?.length ? db.transcripts[lectureId] : transcript(db, lectureId)
+  const idx = base.findIndex(s => s.id === segmentId)
+  if (idx === -1 || base[idx].text === cleaned) return db
+  const updated = base.map((s, i) => (i === idx ? { ...s, text: cleaned, edited: true } : s))
+  return { ...db, transcripts: { ...db.transcripts, [lectureId]: updated } }
+}
+
 export function withTranscript(db:Library, {status, segments}:Transcription):Library {
   const id = status.lectureId
   const lecture = db.lectures.find(l => l.id === id)
@@ -101,14 +121,19 @@ export function withTranscript(db:Library, {status, segments}:Transcription):Lib
   const state = status.completed === status.chunks ? 'ready' : 'queued_transcribe'
   // A restored copy can be more complete than the files on this device.
   if (existing.length && lecture.status === 'ready' && state !== 'ready') return db
-  if (segments.length < existing.length) {
-    // Legacy sidecars may group into fewer rows. Require identical words and outer timestamps.
-    if (!segments.length || segments[0].startSec !== existing[0].startSec ||
-      segments.at(-1)?.endSec !== existing.at(-1)?.endSec ||
-      segments.map(s=>s.text).join(' ') !== existing.map(s=>s.text).join(' ')) return db
+  const editedById = new Map(existing.filter(s => s.edited).map(s => [s.id, s]))
+  if (editedById.size > 0 && lecture.status === 'ready' && existing.length > 0 && segments.length <= existing.length) {
+    return db
   }
-  if (state === lecture.status && JSON.stringify(existing) === JSON.stringify(segments)) return db
-  return {...db,transcripts:{...db.transcripts,[id]:segments},
+  const merged = editedById.size > 0 ? segments.map(s => editedById.get(s.id) ?? s) : segments
+  if (merged.length < existing.length) {
+    // Legacy sidecars may group into fewer rows. Require identical words and outer timestamps.
+    if (!merged.length || merged[0].startSec !== existing[0].startSec ||
+      merged.at(-1)?.endSec !== existing.at(-1)?.endSec ||
+      merged.map(s=>s.text).join(' ') !== existing.map(s=>s.text).join(' ')) return db
+  }
+  if (state === lecture.status && JSON.stringify(existing) === JSON.stringify(merged)) return db
+  return {...db,transcripts:{...db.transcripts,[id]:merged},
     lectures:db.lectures.map(l=>l.id===id ? {...l,status:state,
       ...(status.completed && l.transcriptSource==='local' ? {transcriptSource:'deepgram' as const} : {})} : l)}
 }

@@ -220,6 +220,80 @@ details[open] > summary svg:last-child {
   font: 400 18px/1.65 var(--body);
   border-radius: 0 9px 9px 0;
 }
+.segment-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+}
+.segment-row .jump {
+  flex: 1;
+  min-width: 0;
+}
+.segment-edit {
+  width: 34px;
+  height: 34px;
+  margin: 10px 8px 0 0;
+  opacity: 0.35;
+  transition: opacity 0.15s ease;
+}
+.segment-edit svg {
+  width: 15px;
+  height: 15px;
+}
+.segment:hover .segment-edit,
+.segment:focus-within .segment-edit,
+.segment-edit:hover,
+.segment-edit:focus-visible {
+  opacity: 1;
+}
+.segment-editor {
+  display: grid;
+  grid-template-columns: 54px minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+  padding: 12px 14px 14px 12px;
+  background: var(--surface);
+  border-radius: 0 9px 9px 0;
+}
+.segment-editor-time {
+  font: 550 13px/2.3 var(--ui);
+  font-variant-numeric: tabular-nums;
+  color: var(--accent-text);
+  text-align: left;
+  padding: 0;
+}
+.segment-editor-time:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.segment-editor-body {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.segment-editor-body textarea {
+  width: 100%;
+  resize: vertical;
+  min-height: 68px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--background);
+  color: var(--foreground);
+  font: 400 17px/1.55 var(--body);
+}
+.segment-editor-body textarea:focus {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+.segment-editor-actions {
+  gap: 12px;
+}
+.segment-editor-actions .primary {
+  min-height: 36px;
+  padding: 0 14px;
+  font-size: 13.5px;
+}
 .jump:hover {
   background: var(--surface-hover);
 }

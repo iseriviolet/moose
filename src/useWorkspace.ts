@@ -6,6 +6,13 @@ import { desktopLibrary, finishSession, optionsFor, recoverSession, withTranscri
 import { defaultLanguage, startSession, type Library } from './model'
 import { appCapabilities, defaultCapabilities, library, problem, providerKeys, recorder, type Study } from './native'
 import { saveImport, type PendingImport } from './imports'
+import {
+  applyAndroidMarkers,
+  clearAndroidMarkers,
+  drainAndroidMarkers,
+  stopRecordingNotification,
+  syncRecordingNotification,
+} from './androidBridge'
 
 type Update = (prev:Library) => Library
 type Reports = Record<string, RecordingStatus>
@@ -110,6 +117,12 @@ export function useWorkspace(initial: Library) {
     if (report.completed !== (prev?.completed ?? 0)) void refreshText(id)
   }
 
+  function flushAndroidMarkers() {
+    const pending = drainAndroidMarkers()
+    if (!pending.length) return
+    change(d => applyAndroidMarkers(d, pending, known.current[d.session?.lecture.id ?? '']?.durationSec))
+  }
+
   async function scan(recover = true) {
     const before = generation.current
     try {
@@ -144,6 +157,7 @@ export function useWorkspace(initial: Library) {
         if (r.state==='finished' && !current().samples[r.lectureId] &&
           current().lectures.some(l=>l.id===r.lectureId)) void refreshText(r.lectureId)
       }
+      if (!current().session) stopRecordingNotification()
       scanned(true)
     } catch(e) { if(before===generation.current) recordIssue(problem(e)) }
   }
@@ -221,10 +235,17 @@ export function useWorkspace(initial: Library) {
       apply(next)
       try {
         await write(next)
+        clearAndroidMarkers()
+        syncRecordingNotification({
+          subject: s.name,
+          active: true,
+          elapsedSec: 0,
+          detail: cfg.transcribe ? cfg.language : 'Local',
+        })
         remember(await recorder.start({lectureId:id,...cfg}))
       } catch(e) {
         try { remember(await recorder.status(id)); recovered(true) }
-        catch(reason) { if(reason==='no_audio') change(d=>({...d,session:null}))
+        catch(reason) { if(reason==='no_audio') { change(d=>({...d,session:null})); stopRecordingNotification() }
           else recovered(true) }
         throw e
       }
@@ -234,9 +255,12 @@ export function useWorkspace(initial: Library) {
     return control(action, async()=>{
       const ss = current().session
       if(ss?.lecture.id!==id) throw 'session'
+      const subjectName = current().subjects.find(o=>o.id===ss.lecture.subjectId)?.name ?? 'Lecture'
       if(action==='discard') {
         try {await recorder.discard(id)}
         catch(e) { if (e!=='no_audio') throw e }
+        clearAndroidMarkers()
+        stopRecordingNotification()
         reading.current.delete(id)
         const next={...known.current}
         delete next[id]
@@ -245,19 +269,47 @@ export function useWorkspace(initial: Library) {
         preview('')
         recovered(false)
       } else if(action==='finish') {
+        flushAndroidMarkers()
         const status=known.current[id]?.state==='finished' ? known.current[id] : await recorder.finish(id)
         remember(status)
         const next=finishSession(current(),status)
         if(next.session) throw 'empty_audio'
+        stopRecordingNotification()
         apply(next)
         recovered(false)
         preview('')
         await write(next)
         await refreshText(id)
-      } else {
-        const status=await recorder[action](id)
+      } else if(action==='pause') {
+        flushAndroidMarkers()
+        const status=await recorder.pause(id)
         remember(status)
         recovered(false)
+        syncRecordingNotification({
+          subject: subjectName,
+          active: false,
+          elapsedSec: status.durationSec,
+          detail: 'Paused',
+        })
+        change(d=>d.session?.lecture.id===id ?
+          {...d,session:{...d.session,elapsed:status.durationSec,runningSince:null}} : d)
+      } else {
+        // Start/refresh the Android foreground service while the Activity is visible (API 37 WIU).
+        syncRecordingNotification({
+          subject: subjectName,
+          active: true,
+          elapsedSec: ss.elapsed,
+          detail: ss.transcribe ? ss.language : 'Local',
+        })
+        const status=await recorder.resume(id)
+        remember(status)
+        recovered(false)
+        syncRecordingNotification({
+          subject: subjectName,
+          active: true,
+          elapsedSec: status.durationSec,
+          detail: ss.transcribe ? ss.language : 'Local',
+        })
         change(d=>d.session?.lecture.id===id ?
           {...d,session:{...d.session,elapsed:status.durationSec,runningSince:null}} : d)
       }
@@ -298,6 +350,11 @@ export function useWorkspace(initial: Library) {
       stop=unlisten
     }).catch(e=>{if(active) fail(problem(e))})
     void scan()
+    flushAndroidMarkers()
+    const onAndroidMarkers = () => flushAndroidMarkers()
+    const onVisibility = () => { if (!document.hidden) flushAndroidMarkers() }
+    window.addEventListener('moose:android-markers', onAndroidMarkers)
+    document.addEventListener('visibilitychange', onVisibility)
     if (isTauri()) {
       void getCurrentWindow().onCloseRequested(async event=>{
         if (hasCode.current || replacing.current || controlling.current || importing.current) {
@@ -311,7 +368,7 @@ export function useWorkspace(initial: Library) {
         catch(e) { saved(problem(e)) }
       }).then(fn=>{if(active) close=fn; else fn()}).catch(()=>{})
     }
-    return ()=>{active=false;generation.current++;stop?.();close?.()}
+    return ()=>{active=false;generation.current++;window.removeEventListener('moose:android-markers',onAndroidMarkers);document.removeEventListener('visibilitychange',onVisibility);stop?.();close?.()}
   },[])
   const orphans=Object.values(reports).filter(r=>r.state!=='finished' &&
     r.lectureId!==db.session?.lecture.id && !db.lectures.some(l=>l.id===r.lectureId))

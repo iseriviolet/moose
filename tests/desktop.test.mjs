@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { build } from 'esbuild'
-import { patchManifest, patchMainActivity } from '../tools/patch-android.mjs'
+import { patchManifest, patchMainActivity, generateRecordingService } from '../tools/patch-android.mjs'
 
 async function load(entry) {
   const bundle = await build({
@@ -47,6 +47,7 @@ async function loadUiHarness() {
 }
 
 const desktop = await load('src/desktop.ts')
+const androidBridge = await load('src/androidBridge.ts')
 const model = await load('src/model.ts')
 const native = await load('src/native.ts')
 const md = await load('src/markdown.tsx')
@@ -540,11 +541,18 @@ test('Android mode enables recording with Drive sync and adapts ImportSheet and 
   assert.doesNotMatch(settingsLinux, /Windows Credential Manager/)
 })
 
-test('patch-android adds RECORD_AUDIO manifest entries idempotently and patches MainActivity.kt', () => {
+test('patch-android configures Android 17 microphone foreground service, notifications, and marker bridge', () => {
   const xml = `<manifest xmlns:android="http://schemas.android.com/apk/res/android">\n    <application android:label="moose">\n    </application>\n</manifest>`
   const once = patchManifest(xml)
   assert.match(once, /android\.permission\.RECORD_AUDIO/)
+  assert.match(once, /android\.permission\.FOREGROUND_SERVICE"/)
+  assert.match(once, /android\.permission\.FOREGROUND_SERVICE_MICROPHONE/)
+  assert.match(once, /android\.permission\.POST_NOTIFICATIONS/)
+  assert.match(once, /android\.permission\.WAKE_LOCK/)
   assert.match(once, /android\.hardware\.microphone/)
+  assert.match(once, /android:name="\.RecordingService"/)
+  assert.match(once, /android:exported="false"/)
+  assert.match(once, /android:foregroundServiceType="microphone"/)
   assert.equal(patchManifest(once), once)
 
   const kt = `package io.github.iseriviolet.moose\n\nclass MainActivity : TauriActivity()\n`
@@ -552,5 +560,84 @@ test('patch-android adds RECORD_AUDIO manifest entries idempotently and patches 
   assert.match(patched, /package io\.github\.iseriviolet\.moose/)
   assert.match(patched, /class MainActivity : TauriActivity\(\)/)
   assert.match(patched, /Manifest\.permission\.RECORD_AUDIO/)
-  assert.match(patched, /ActivityCompat\.requestPermissions/)
+  assert.match(patched, /Manifest\.permission\.POST_NOTIFICATIONS/)
+  assert.match(patched, /Build\.VERSION_CODES\.TIRAMISU/)
+  assert.match(patched, /override fun onWebViewCreate/)
+  assert.match(patched, /addJavascriptInterface\(MooseAndroidBridge\(this\), "MooseAndroid"\)/)
+  assert.match(patched, /moose:android-markers/)
+
+  const service = generateRecordingService('io.github.iseriviolet.moose')
+  assert.match(service, /package io\.github\.iseriviolet\.moose/)
+  assert.match(service, /FOREGROUND_SERVICE_TYPE_MICROPHONE/)
+  assert.match(service, /START_NOT_STICKY/)
+  assert.match(service, /FLAG_IMMUTABLE/)
+  assert.match(service, /PARTIAL_WAKE_LOCK/)
+  assert.match(service, /ACTION_MARK/)
+  assert.match(service, /"confused"/)
+  assert.match(service, /"exam_hint"/)
+  assert.match(service, /"key_concept"/)
+})
+
+test('applyAndroidMarkers appends notification markers with exact timestamps and ignores empty sessions', () => {
+  const db = model.seed()
+  const pending = [{ kind: 'confused', atMs: 1700000015000, elapsedSec: 15.4 }]
+  assert.equal(androidBridge.applyAndroidMarkers(db, pending), db)
+
+  const withSession = { ...db, session: model.startSession(db, 'calc', new Date(1700000000000)) }
+  const next = androidBridge.applyAndroidMarkers(withSession, pending)
+  assert.equal(next.session.markers.length, 1)
+  assert.equal(next.session.markers[0].kind, 'confused')
+  assert.equal(next.session.markers[0].timestampSec, 15.4)
+  assert.equal(next.session.markers[0].lectureId, withSession.session.lecture.id)
+})
+
+test('editTranscriptSegment persists inline edits, validates segments, and survives withTranscript refreshes', () => {
+  const db = model.seed()
+  const lec = { ...db.lectures[0], id: 'rec-edit-1', status: 'queued_transcribe', durationSec: 60 }
+  const segs = [
+    { id: 'seg-1', lectureId: lec.id, startSec: 0, endSec: 20, text: 'Turn the Phenom right now.' },
+    { id: 'seg-2', lectureId: lec.id, startSec: 20, endSec: 40, text: 'Second sentence.' },
+  ]
+  const base = { ...db, lectures: [lec, ...db.lectures], transcripts: { ...db.transcripts, [lec.id]: segs } }
+
+  // Blank or control-only input is ignored
+  assert.equal(desktop.editTranscriptSegment(base, lec.id, 'seg-1', '   \n\t '), base)
+
+  const edited = desktop.editTranscriptSegment(base, lec.id, 'seg-1', '  Turn the fan on\nright now.  ')
+  assert.equal(edited.transcripts[lec.id][0].text, 'Turn the fan on right now.')
+  assert.equal(edited.transcripts[lec.id][0].edited, true)
+  assert.doesNotThrow(() => native.checkedStudy(edited))
+
+  // Invalid non-boolean edited field fails validation
+  const bad = JSON.parse(JSON.stringify(edited))
+  bad.transcripts[lec.id][0].edited = 'yes'
+  assert.throws(() => native.checkedStudy(bad))
+
+  // Partial-to-ready merge keeps edited segment text
+  const rawReady = [
+    ...segs,
+    { id: 'seg-3', lectureId: lec.id, startSec: 40, endSec: 60, text: 'Final chunk.' },
+  ]
+  const ready = desktop.withTranscript(edited, {
+    status: { lectureId: lec.id, state: 'finished', durationSec: 60, chunks: 2, completed: 2, error: null, transcribe: true, language: 'en-US' },
+    segments: rawReady,
+  })
+  assert.equal(ready.lectures[0].status, 'ready')
+  assert.equal(ready.transcripts[lec.id].length, 3)
+  assert.equal(ready.transcripts[lec.id][0].text, 'Turn the fan on right now.')
+  assert.equal(ready.transcripts[lec.id][0].edited, true)
+  assert.equal(ready.transcripts[lec.id][2].text, 'Final chunk.')
+
+  // Ready refresh with raw sidecar text must never overwrite edited transcript
+  const refreshed = desktop.withTranscript(ready, {
+    status: { lectureId: lec.id, state: 'finished', durationSec: 60, chunks: 2, completed: 2, error: null, transcribe: true, language: 'en-US' },
+    segments: rawReady,
+  })
+  assert.equal(refreshed, ready)
+
+  // Sample lecture edits override bundled text via model.transcript()
+  const sampleId = db.lectures[0].id
+  const sampleSeg = model.transcript(db, sampleId)[0]
+  const sampleEdited = desktop.editTranscriptSegment(db, sampleId, sampleSeg.id, 'Corrected sample line.')
+  assert.equal(model.transcript(sampleEdited, sampleId)[0].text, 'Corrected sample line.')
 })

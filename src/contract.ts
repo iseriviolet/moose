@@ -52,6 +52,7 @@ export interface TranscriptSegment {
   startSec: number;
   endSec: number;
   text: string;
+  edited?: boolean;
 }
 
 export interface Marker {

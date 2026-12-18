@@ -37,6 +37,7 @@ import {
 } from './model'
 import type { MarkerKind, RecordingStatus } from './contract'
 import { discardCloudWarning } from './desktop'
+import { syncRecordingNotification } from './androidBridge'
 import { defaultCapabilities, problem } from './native'
 import {
   AddSubject,
@@ -309,6 +310,12 @@ function Capture() {
     change((d) =>
       d.session ? { ...d, session: { ...d.session, markers: [...d.session.markers, marker] } } : d,
     )
+    syncRecordingNotification({
+      subject: s?.name ?? 'Lecture',
+      active: true,
+      elapsedSec: t,
+      detail: `${meanings[kind]} at ${clock(t)}`,
+    })
   }
 
   useEffect(() => {

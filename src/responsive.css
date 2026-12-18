@@ -389,6 +389,9 @@
     padding: 12px 0 10px;
     min-height: 52px;
   }
+  .segment-edit {
+    opacity: 0.72;
+  }
   .sidebar {
     inset: auto 0 0 0;
     width: 100%;
@@ -1022,6 +1025,10 @@
   }
   .capture-copy .record-actions {
     z-index: 1;
+  }
+  .segment-editor {
+    grid-template-columns: 1fr;
+    gap: 6px;
   }
 }
 @media (prefers-reduced-motion: reduce) {

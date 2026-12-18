@@ -131,6 +131,7 @@ export function counts(ms: Marker[]) {
   }
 }
 export function transcript(db: Library, id: string): TranscriptSegment[] {
+  if (db.transcripts[id]?.length) return db.transcripts[id]
   if (!db.samples[id]) return db.transcripts[id] ?? []
   const clip = sample(db, id),
     times = timing[clip.key as keyof typeof timing]
