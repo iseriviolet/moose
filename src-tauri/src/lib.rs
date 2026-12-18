@@ -27,7 +27,7 @@ fn app_capabilities() -> Capabilities {
         } else {
             "other"
         },
-        capture: cfg!(windows),
+        capture: cfg!(any(windows, target_os = "android")),
         import_tools: !cfg!(target_os = "android"),
     }
 }

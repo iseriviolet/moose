@@ -38,6 +38,7 @@ jobs:
         run: |
           npm run tauri -- android init --ci --skip-targets-install
           cp -R icons/android/res/. src-tauri/gen/android/app/src/main/res/
+          node tools/patch-android.mjs src-tauri/gen/android
       - name: build an arm64 debug apk
         run: npm run tauri -- android build --ci --apk --debug --target aarch64
       - uses: actions/upload-artifact@v7
@@ -47,11 +48,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
       - name: build and sign arm64 release apk when signing secrets exist
-        if: >-
-          secrets.ANDROID_KEYSTORE_BASE64 != '' &&
-          secrets.ANDROID_KEYSTORE_PASSWORD != '' &&
-          secrets.ANDROID_KEY_ALIAS != '' &&
-          secrets.ANDROID_KEY_PASSWORD != ''
+        id: sign
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -59,6 +56,11 @@ jobs:
           KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           set -euo pipefail
+          if [ -z "$KEYSTORE_B64" ] || [ -z "$KEYSTORE_PASS" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASS" ]; then
+            echo "No Android signing secrets configured; skipping release APK."
+            echo "built=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           npm run tauri -- android build --ci --apk --target aarch64
           tools_dir="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
           unsigned="$(find src-tauri/gen/android/app/build/outputs/apk -path '*/release/*.apk' | head -1)"
@@ -72,12 +74,9 @@ jobs:
           "$tools_dir/apksigner" sign --ks "$ks" --ks-pass "env:KEYSTORE_PASS" --ks-key-alias "$KEY_ALIAS" --key-pass "env:KEY_PASS" --out "$out" "$aligned"
           "$tools_dir/apksigner" verify "$out"
           rm -f "$aligned"
+          echo "built=true" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v7
-        if: >-
-          secrets.ANDROID_KEYSTORE_BASE64 != '' &&
-          secrets.ANDROID_KEYSTORE_PASSWORD != '' &&
-          secrets.ANDROID_KEY_ALIAS != '' &&
-          secrets.ANDROID_KEY_PASSWORD != ''
+        if: steps.sign.outputs.built == 'true'
         with:
           name: moose-android-arm64-release
           path: src-tauri/gen/android/app/build/outputs/apk/moose-android-arm64-release.apk

@@ -190,7 +190,7 @@ export function Settings() {
         <Choice active={p.theme==='light'} onSelect={()=>set({theme:'light'})}><Sun/>Light</Choice>
       </div>
       <h3>Transcription</h3>
-      <p className="fine">Applies to new recordings. Audio stays on this PC unless you use Deepgram.</p>
+      <p className="fine">Applies to new recordings. Audio stays on this device unless you use Deepgram.</p>
       <div className="provider-list">{providers.map(item=>
         <Choice key={item.key} active={p.transcriptionProvider===item.key}
           onSelect={()=>set({transcriptionProvider:item.key})}>

@@ -29,8 +29,10 @@ chrono = "0.4"
 tempfile = "3"
 tokio = { version = "1", features = ["rt", "sync"] }
 
-[target.'cfg(windows)'.dependencies]
+[target.'cfg(any(windows, target_os = "android"))'.dependencies]
 cpal = "0.16"
+
+[target.'cfg(windows)'.dependencies]
 keyring = { version = "3.6", features = ["windows-native"] }
 
 [profile.release]

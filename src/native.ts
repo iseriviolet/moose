@@ -51,7 +51,7 @@ const messages: Record<string,string> = {
   recorder_busy: 'Check for a recording or another open moose window.',
   finished: 'This recording has already finished.',
   speech_options: 'Check the language and shorten the subject glossary.',
-  microphone: 'Check the default input device and Windows microphone permission. Interrupted audio can be recovered from this device.',
+  microphone: 'Check your microphone and grant moose microphone permission in system settings. Interrupted audio can be recovered from this device.',
   audio_io: 'Check local disk space and audio folder permissions.',
   audio_exists: 'This lecture already has audio. Resume it or use a new lecture.',
   no_video: 'No local video is available on this device.',

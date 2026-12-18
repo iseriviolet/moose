@@ -251,7 +251,7 @@ function Draft({ session, report }: { session: Session; report?: RecordingStatus
       ? `Transcript progress · ${completed} of ${chunks} ${chunks === 1 ? 'part' : 'parts'}`
       : 'Waiting for first 5-minute part'
   const detail = !cloud
-    ? 'Audio stays on this PC'
+    ? 'Audio stays on this device'
     : language
   return (
     <details className="draft">
@@ -525,7 +525,7 @@ function Capture() {
                 </button>
               )}
               <span className="fine capture-mode">
-                Phone recording is coming soon · Sync PC lectures via Google Drive
+                Recording is unavailable on this device · Sync recordings via Google Drive
               </span>
             </>
           ) : (
@@ -538,7 +538,13 @@ function Capture() {
                 <Mic />
                 {capture.command === 'start' ? 'Starting mic…' : 'Start recording'}
               </button>
-              <ImportButton subjectId={s.id} />
+              {caps.importTools ? (
+                <ImportButton subjectId={s.id} />
+              ) : (
+                <button className="secondary" onClick={() => open('sync')}>
+                  <RefreshCw /> Sync from Drive
+                </button>
+              )}
               {db.settings.transcriptionProvider === 'deepgram' && keys && !keys.deepgram ? (
                 <button className="demo-info" onClick={() => open('keys')}>
                   <KeyRound />
@@ -568,7 +574,7 @@ function Capture() {
           <div className="notice discard-confirm" role="alert">
             <strong>Discard this recording?</strong>
             <p>
-              Unfinished local audio on this PC will be deleted.
+              Unfinished local audio on this device will be deleted.
               {warnCloudDiscard
                 ? ' Audio parts already sent to Deepgram cannot be recalled.'
                 : ''}

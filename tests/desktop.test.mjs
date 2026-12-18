@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { build } from 'esbuild'
+import { patchManifest, patchMainActivity } from '../tools/patch-android.mjs'
 
 async function load(entry) {
   const bundle = await build({
@@ -483,9 +484,9 @@ test('appendAnswer trims/bounds reasoning and steps, and checkedStudy validates 
   }
 })
 
-test('Android companion mode adapts Today, ImportSheet, and Settings copy cleanly', () => {
+test('Android mode enables recording with Drive sync and adapts ImportSheet and Settings copy cleanly', () => {
   const db = model.seed()
-  const androidCaps = { platform: 'android', capture: false, importTools: false }
+  const androidCaps = { platform: 'android', capture: true, importTools: false }
   const keys = { deepgram: false, openrouter: true, persistent: true }
 
   const render = (component, props = {}, overrides = {}) =>
@@ -498,9 +499,14 @@ test('Android companion mode adapts Today, ImportSheet, and Settings copy cleanl
     )
 
   const todayAndroid = render(ui.Today, {}, { caps: androidCaps, keys })
-  assert.doesNotMatch(todayAndroid, /Start recording/)
+  assert.match(todayAndroid, /Start recording/)
   assert.match(todayAndroid, /Sync from Drive/)
-  assert.match(todayAndroid, /Phone recording is coming soon/)
+  assert.doesNotMatch(todayAndroid, /import-button/)
+
+  const noCap = render(ui.Today, {}, { caps: { platform: 'other', capture: false, importTools: false }, keys })
+  assert.doesNotMatch(noCap, /Start recording/)
+  assert.match(noCap, /Sync from Drive/)
+  assert.match(noCap, /Recording is unavailable on this device/)
 
   const importAndroid = render(ui.ImportSheet, { subjectId: db.subjects[0].id }, { caps: androidCaps, keys })
   assert.doesNotMatch(importAndroid, /winget|Windows Terminal/)
@@ -514,4 +520,19 @@ test('Android companion mode adapts Today, ImportSheet, and Settings copy cleanl
   assert.match(todayDesktop, /Start recording/)
   const settingsDesktop = render(ui.Settings, {}, { keys, modal: 'keys' })
   assert.match(settingsDesktop, /Windows Credential Manager/)
+})
+
+test('patch-android adds RECORD_AUDIO manifest entries idempotently and patches MainActivity.kt', () => {
+  const xml = `<manifest xmlns:android="http://schemas.android.com/apk/res/android">\n    <application android:label="moose">\n    </application>\n</manifest>`
+  const once = patchManifest(xml)
+  assert.match(once, /android\.permission\.RECORD_AUDIO/)
+  assert.match(once, /android\.hardware\.microphone/)
+  assert.equal(patchManifest(once), once)
+
+  const kt = `package io.github.iseriviolet.moose\n\nclass MainActivity : TauriActivity()\n`
+  const patched = patchMainActivity(kt)
+  assert.match(patched, /package io\.github\.iseriviolet\.moose/)
+  assert.match(patched, /class MainActivity : TauriActivity\(\)/)
+  assert.match(patched, /Manifest\.permission\.RECORD_AUDIO/)
+  assert.match(patched, /ActivityCompat\.requestPermissions/)
 })

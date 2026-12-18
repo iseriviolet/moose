@@ -540,14 +540,14 @@ fn commit(dir: &Path, index: usize, result: Result<Vec<Segment>>) -> Result<()> 
     }
 }
 
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "android", test))]
 #[derive(Default)]
 struct Mixer {
     phase: usize,
     sum: f64,
     n: usize,
 }
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "android", test))]
 impl Mixer {
     // Keep fractional position between WASAPI callbacks, downmix and average
     // over each output frame instead of dropping channels or counting wall time.
@@ -570,15 +570,15 @@ impl Mixer {
         out
     }
 }
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "android"))]
 type Mic = cpal::Stream;
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "android")))]
 type Mic = ();
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "android")))]
 fn start_mic(_: mpsc::SyncSender<Event>, _: u64) -> Result<Mic> {
     Err("microphone")
 }
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "android"))]
 fn start_mic(tx: mpsc::SyncSender<Event>, epoch: u64) -> Result<Mic> {
     use cpal::{
         SampleFormat,
