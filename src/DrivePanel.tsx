@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowDownToLine, Cloud, CloudUpload, Copy, LockKeyhole, RefreshCw, Undo2 } from 'lucide-react'
-import { bridge, library, problem, type Device, type Inventory, type Pair, type Study } from './native'
+import { bridge, defaultCapabilities, library, problem, type Device, type Inventory, type Pair, type Study } from './native'
 import { useStore, go } from './shared'
 import script from '../bridge/Code.gs'
 import manifest from '../bridge/appsscript.json'
@@ -80,7 +80,7 @@ function size(n:number) {
 }
 
 export function DrivePanel({guard, guardNotice = ''}: {guard?:(locked:boolean)=>void; guardNotice?:string}) {
-  const {db, saveStatus, open, toast, choose, restore: applyRestore, hasCode, locked, capture} = useStore()
+  const {db, saveStatus, open, toast, choose, restore: applyRestore, hasCode, locked, capture, caps = defaultCapabilities} = useStore()
   const [device, setDevice] = useState<Device>()
   const [codes, setCodes] = useState<Pair|null>(null)
   const [confirmed, setConfirmed] = useState(false)
@@ -241,7 +241,11 @@ export function DrivePanel({guard, guardNotice = ''}: {guard?:(locked:boolean)=>
           </div> : <button type="button" className="text-link" onClick={() => confirmForget(true)}>Disconnect this device</button>}
         </>}
         {device && <p className="fine vault-note"><LockKeyhole /> {device.persistent
-          ? 'Connection details are kept in Windows Credential Manager.'
+          ? caps.platform === 'android'
+            ? 'Connection details are kept in encrypted app storage on this phone.'
+            : caps.platform === 'linux'
+              ? 'Connection details are kept in encrypted local storage on this computer.'
+              : 'Connection details are kept in Windows Credential Manager.'
           : 'Connection details last only until you close this app.'}</p>}
         {(db.session || capture.orphans.length > 0) && <p>Finish or discard your active recording to restore a copy.</p>}
         {library.canUndo() && <button type="button" className="secondary" disabled={recordingBlocked || !saved} onClick={() => review('Previous local library')}>

@@ -144,9 +144,9 @@ dialog:has(.import-sheet) {
 @media (max-width: 600px) {
   .shelf-actions { gap: 7px; }
   .shelf-actions button { padding-inline: 10px; gap: 6px; }
-  .capture .record-actions:has(.import-button) { flex-wrap: wrap; gap: 8px; }
-  .capture .record-actions:has(.import-button) button:not(.demo-info) { flex: 1 0 auto; }
-  .capture .record-actions:has(.import-button) .demo-info { min-height: 34px; }
+  .capture .record-actions { flex-wrap: wrap; gap: 8px; }
+  .capture .record-actions button:not(.demo-info) { flex: 1 0 auto; white-space: nowrap; padding-inline: 14px; }
+  .capture .record-actions .demo-info { min-height: 34px; }
 }
 @media (max-width: 510px) {
   .import-destination:has(label:nth-child(2)), .check-video { grid-template-columns: minmax(0, 1fr); }
