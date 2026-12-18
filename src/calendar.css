@@ -1,0 +1,352 @@
+/* Keep the whole week visible beside the navigation and fit all 24 hours on desktop without scrolling. */
+.calendar-page {
+  padding-inline: var(--pad);
+  padding-bottom: 12px;
+}
+.calendar-page .page { max-width: none }
+.calendar-page .page-heading { min-height: 58px; padding-block: 10px 6px }
+.calendar-page h1 { font-size: clamp(27px, 2.3vw, 35px) }
+.calendar {
+  --gutter: 62px;
+  --hour: clamp(50px, 6.2dvh, 72px);
+  --head: 56px;
+  --cal-bg: color-mix(in srgb,var(--background) 80%,var(--sidebar));
+  --rule: color-mix(in srgb,var(--border) 76%,var(--background));
+  --today-tint:color-mix(in srgb,var(--primary) 4%,var(--cal-bg));
+  --cal-height: calc(100dvh - 178px);
+  font-family:var(--ui);
+  font-variant-numeric:tabular-nums;
+  min-width:0;
+}
+.calendar-bar,.period-controls,.calendar-actions,.month-title,.calendar-note,.subject-strip,.subject-strip button {
+  display:flex;
+  align-items:center
+}
+.calendar-bar {
+  gap:clamp(10px,1vw,18px);
+  margin-bottom:8px;
+}
+.period-controls { gap: 2px }
+.calendar-bar .icon,.month-picker .icon {width:38px;height:38px}
+.calendar-bar .icon svg {width:18px;height:18px}
+.calendar-bar .today-button { min-height:38px; background:none;margin-right:6px;border-color:var(--line);font-weight:540 }
+.calendar-bar .today-button:hover {background:var(--surface-hover)}
+.month-title {gap:8px; min-height:38px; font:490 clamp(19px,1.7vw,25px)/1.2 var(--body);letter-spacing:-.025em}
+.month-title svg {height:16px;width:16px;color:var(--foreground-secondary)}
+.month-title:hover {color:var(--accent-text)}
+.calendar-actions {margin-left:auto; gap:10px}
+.calendar-actions select {background-color:var(--cal-bg); width:auto; border-color:var(--line);padding-inline:12px 8px;min-height:38px}
+.calendar-actions .add-class {min-height:38px}
+.time-window {
+  isolation:isolate;
+  min-width:0;
+  height:max(336px,var(--cal-height));
+  overflow:auto;
+  scrollbar-color:var(--line) var(--cal-bg);
+  scrollbar-width:thin;
+  scroll-padding-top:calc(var(--head) + 9px);
+  scroll-padding-left:calc(var(--gutter) + 4px);
+  background:var(--cal-bg);
+  border:1px solid var(--border);
+  border-radius:16px;
+  user-select:none;
+  -webkit-user-select:none
+}
+.time-window:focus-visible {outline:2px solid var(--ring);outline-offset:3px}
+.time-canvas {min-width:calc(var(--gutter) + var(--days) * 103px)}
+.time-header,.time-body {
+  display:grid;
+  grid-template-columns:var(--gutter) repeat(var(--days),minmax(0,1fr));
+  position:relative;
+}
+.time-header {
+  position:sticky;
+  top:0;
+  z-index:5;
+  height:var(--head);
+  background:var(--cal-bg);
+  border-bottom:1px solid var(--border)
+}
+.date-head {
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  justify-content:center;
+  gap:2px;
+  color:var(--foreground-secondary)
+}
+.date-head span {font:650 10.5px/1.2 var(--ui);letter-spacing:.095em;text-transform:uppercase}
+.date-head strong {display:grid;place-items:center;min-width:30px;height:30px;border-radius:50%;font:490 18px/1 var(--ui);letter-spacing:-.04em;color:var(--foreground)}
+.date-head[aria-current=date] {color:var(--accent-text); background:var(--today-tint)}
+.date-head:hover strong {background:var(--surface-hover);color:var(--foreground)}
+.date-head[aria-current=date] strong {background:var(--primary);color:var(--primary-foreground)}
+:root[data-theme=light] .date-head[aria-current=date] strong {box-shadow:inset 0 0 0 1px var(--ring)}
+.date-head:focus-visible {outline-offset:-3px}
+.time-zone,.hour-axis {
+  position:sticky;
+  left:0;
+  z-index:3;
+  background:var(--cal-bg);
+  color:var(--foreground-secondary);
+  font-size:12px;
+  text-align:right;
+}
+.time-zone {display:flex;align-items:flex-end;justify-content:flex-end;padding:0 12px 11px 3px;line-height:1.25;font-size:11px;overflow-wrap:anywhere}
+.time-body {height:calc(24 * var(--hour));padding:0}
+.hour-axis time {
+  position:absolute;
+  right:12px;
+  line-height:1.1;
+  transform:translateY(-50%);
+  font-weight:490
+}
+.hour-axis time:first-child {transform:translateY(5px)}
+.hour-axis time::after {content:'';position:absolute;width:7px;height:1px;left:calc(100% + 5px);top:50%;background:var(--rule)}
+.hour-axis time:first-child::after {display:none}
+.hour-axis .time-now {color:var(--clay-text);font-weight:680}
+.hour-axis .time-now::after {background:var(--clay-text)}
+.time-day {
+  position:relative;
+  min-width:0;
+  border-left:1px solid var(--rule);
+  background-image:linear-gradient(to bottom,transparent calc(100% - 1px),var(--rule) calc(100% - 1px));
+  background-size:100% var(--hour)
+}
+.is-current {background-color:var(--today-tint)}
+.time-empty {
+  position:absolute;
+  inset:0;
+  width:100%;
+  cursor:crosshair;
+  border-radius:0
+}
+.time-day .time-empty:active,.time-day .time-class:active {transform:none}
+.time-rule {position:absolute;inset-inline:-1px 0;height:2px;pointer-events:none;background:var(--clay-text);transform:translateY(-1px)}
+.time-rule::before {
+  content:'';position:absolute;left:-4px;top:-4px;
+  width:10px;height:10px;border-radius:50%;background:var(--clay-text);
+}
+.time-day:first-of-type .time-rule::before {left:0}
+.time-rule.occupied {
+  /* Break the rule behind the class text, retaining both endpoints. */
+  background:linear-gradient(to right,var(--clay-text) 7px,transparent 7px calc(100% - 9px),var(--clay-text) calc(100% - 9px))
+}
+.time-class,.time-draft {
+  position:absolute;
+  left:4px;
+  right:6px;
+  container-type:size;
+  width:calc(100% - 10px);
+  border-radius:8px;
+  overflow:hidden;
+  display:flex;
+  align-items:flex-start;
+  text-align:left;
+  background:var(--surface);
+  background:color-mix(in srgb, currentColor 17%, var(--cal-bg));
+  border:1px solid color-mix(in srgb,currentColor 30%,var(--cal-bg));
+  border-left:3px solid currentColor;
+  box-shadow:0 0 0 1px var(--cal-bg);
+  min-height:3px
+}
+.time-class {cursor:pointer}
+.time-class:hover,.time-class:focus-visible {border-color:currentColor;z-index:1}
+.time-class[aria-current=time] {
+  border-color:currentColor;
+  background:color-mix(in srgb,currentColor 23%,var(--cal-bg))
+}
+.time-class.continued {border-radius:0 0 8px 8px;border-top-color:transparent}
+.time-class.to-next {border-radius:8px 8px 0 0;border-bottom-color:transparent}
+.class-info {
+  display:flex;
+  flex-direction:column;
+  min-width:0;
+  max-width:100%;
+  gap:3px;
+  padding:8px 8px 3px 10px;
+  font-size:12.5px;
+  line-height:1.25;
+  font-weight:460;
+  pointer-events:none;
+  font-variant-numeric:tabular-nums;
+  color:var(--foreground)
+}
+.class-info strong,.class-info span {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.class-info strong {font-size:14px;font-weight:690;letter-spacing:-.012em}
+.class-room {font-size:12px}
+@container (max-width:119px) {
+  .class-info {padding:7px 4px 2px 5px;font-size:11.5px;letter-spacing:-.032em}
+  .class-info strong {font-size:12.5px;letter-spacing:-.025em}
+}
+@container (max-height:60px) {
+  .class-info {gap:1px;padding-block:3px 1px}
+  .class-room {display:none}
+}
+@container (max-height:38px) {
+  .class-info {gap:0;padding-block:1px;font-size:10.5px;line-height:1.15}
+  .class-info strong {font-size:11.5px;line-height:1.15}
+}
+@container (max-height:24px) {
+  .class-info {padding-block:0}
+  .class-info strong {font-size:11px;line-height:1.1}
+  .class-info span {display:none}
+}
+@container (max-height:11px) {
+  .class-info {display:none}
+}
+.time-draft {
+  pointer-events:none;
+  border:1px dashed var(--ring);
+  background:color-mix(in srgb,var(--primary-muted) 92%,transparent);
+  z-index:2;
+  overflow:visible;
+  color:var(--foreground)
+}
+.time-draft span {font:600 12px/1.35 var(--ui);background:var(--primary-muted);border-radius:5px;padding:3px;white-space:nowrap}
+.calendar-note {gap:4px 10px;flex-wrap:wrap;margin:4px 1px 0;font-size:12.5px}
+.calendar-note>span {min-width:0;flex:1 1 180px}
+.calendar-note>svg {flex:none}
+.calendar-note button {margin-left:auto;gap:5px;min-height:32px;white-space:nowrap;font-size:12.5px;flex:none}
+.calendar-note button:hover {color:var(--accent-text)}
+.week-swipe {display:none}
+.subject-strip {flex-wrap:wrap;gap:0 20px; padding:4px 0;border-top:1px solid var(--border)}
+.subject-strip button {font-weight:500;min-height:34px;gap:8px;font-size:13.5px}
+.subject-strip button:hover {text-decoration:underline;text-underline-offset:4px}
+@media (min-width:701px) and (min-height:540px) {
+  .calendar-page {
+    height:100dvh;
+    overflow:hidden;
+    display:flex;
+    flex-direction:column;
+    padding-bottom:10px;
+  }
+  .calendar-page .page {
+    flex:1;
+    min-height:0;
+    display:flex;
+    flex-direction:column;
+  }
+  .calendar {
+    flex:1;
+    min-height:0;
+    display:flex;
+    flex-direction:column;
+  }
+  .time-window {
+    flex:1;
+    min-height:0;
+    height:auto;
+    overflow-x:auto;
+    overflow-y:hidden;
+    display:flex;
+    flex-direction:column;
+  }
+  .time-canvas {
+    flex:1;
+    min-height:0;
+    display:flex;
+    flex-direction:column;
+    width:100%;
+    min-width:calc(var(--gutter) + var(--days) * 82px);
+  }
+  .time-header { flex:none }
+  .time-body {
+    flex:1;
+    min-height:0;
+    height:auto;
+  }
+  .time-day { background-size:100% calc(100% / 24) }
+  .hour-axis time { font-size:10.5px }
+  .hour-axis time:first-child { transform:translateY(2px) }
+  .week-agenda {
+    flex:1;
+    min-height:0;
+    overflow:auto;
+  }
+}
+.week-agenda {border-block:1px solid var(--border)}
+.agenda-day {display:grid;grid-template-columns:118px 1fr;gap:16px;padding:13px 0}
+.agenda-day + .agenda-day {border-top:1px solid var(--border)}
+.agenda-day>button,.agenda-class,.agenda-free,.agenda-class>span {display:flex;align-items:center;gap:9px;min-height:44px}
+.agenda-day>button {align-self:flex-start;justify-content:space-between;font-size:16px;border-radius:8px;padding-inline:10px}
+.agenda-day>button[aria-current=date] {color:var(--accent-text);background:var(--primary-muted)}
+.agenda-day>button svg {width:16px;height:16px}
+.agenda-day button:hover {background:var(--surface-hover)}
+.agenda-day>div {min-width:0}
+.agenda-class,.agenda-free {padding:12px;width:100%;border-radius:8px}
+.agenda-class {display:grid;grid-template-columns:128px minmax(120px,1fr) minmax(90px,1fr);gap:8px 16px}
+.agenda-class>span {min-height:0;overflow-wrap:anywhere}
+.agenda-free {color:var(--foreground-secondary)}
+.slot-editor label.overnight {display:flex;align-items:center;gap:10px;cursor:pointer;min-height:40px;margin-block:-7px}
+.overnight input {width:19px;height:19px;min-height:0;margin:0;accent-color:var(--knob)}
+.slot-editor .repeat-note,.slot-editor .error {margin-bottom:0}
+.slot-editor p.error {color:var(--clay-text)}
+.month-picker {width:380px}
+.month-body {padding:18px 17px 12px}
+.month-body h3 {flex:1;font-size:21px;line-height:1.1}
+.month-body>.row {gap:0}
+.month-grid {display:grid;grid-template-columns:repeat(7,minmax(0,1fr));margin-block:10px}
+.month-grid span {font-size:12px;color:var(--foreground-secondary);text-align:center;padding-block:6px}
+.month-grid button {display:grid;place-items:center;min-height:43px;border-radius:50%}
+.month-grid .adjacent {color:var(--foreground-secondary)}
+.month-grid button[aria-current] {box-shadow:inset 0 0 0 1px var(--ring);color:var(--accent-text)}
+.month-grid button:hover {background:var(--surface-hover)}
+.month-grid button[aria-pressed=true] {background:var(--primary);color:var(--primary-foreground)}
+.month-body .text-link {min-height:44px;padding-inline:12px}
+@media (max-height:795px) and (min-width:701px){
+  .calendar-page .page-heading {min-height:50px;padding-block:8px 4px}
+  .calendar-page .page-heading h1 {font-size:28px}
+  .calendar {--cal-height:calc(100dvh - 160px);--head:50px}
+  .calendar-bar {margin-bottom:6px}
+}
+@media (max-width:1050px) {
+  .calendar-page {padding-inline:22px}
+  .calendar-bar {gap:8px}
+  .calendar {--gutter:61px}
+  .calendar-actions {gap:8px}
+  .period-controls .today-button {padding-inline:13px;margin-right:1px}
+  .time-zone {font-size:10.5px}
+  .hour-axis time {font-size:11.5px}
+}
+@media (max-width:910px) {
+  .week-swipe {display:inline}
+  .calendar-actions .add-class {width:44px;padding:0;flex:none}
+  .calendar-actions .add-class span {display:none}
+}
+@media (max-width:700px) {
+  .calendar-page {padding:0 var(--pad) calc(var(--foot) + 15px)}
+  .calendar-page .page-heading {min-height:65px;padding-block:12px 8px}
+  .calendar-page .page-heading h1 {font-size:31px}
+  .calendar {--gutter:54px;--hour:65px;--head:65px;--cal-height:calc(100dvh - var(--foot) - 252px - env(safe-area-inset-top))}
+  .calendar-bar {display:grid;grid-template-columns:1fr auto;gap:5px 0;margin-bottom:10px}
+  .period-controls {grid-column:1;grid-row:2;gap:0}
+  .month-title {grid-column:1/-1;grid-row:1;justify-content:flex-start;min-height:35px;width:max-content;font-size:23px}
+  .calendar-actions {grid-column:2;grid-row:2}
+  .calendar-actions select {width:90px;padding-inline:8px 2px}
+  .time-window {border-radius:12px;margin-inline:calc(10px - var(--pad))}
+  .time-canvas {min-width:calc(var(--gutter) + var(--days) * 122px)}
+  .date-head {gap:2px}
+  .date-head strong {width:32px;height:32px;min-width:0;font-size:20px}
+  .date-head span {font-size:10.5px}
+  .hour-axis time {right:8px;font-size:11px}
+  .hour-axis time::after {width:4px;left:calc(100% + 4px)}
+  .time-zone {padding-right:7px}
+  .time-class {left:3px;right:4px;width:calc(100% - 7px)}
+  .calendar-note {font-size:12px;line-height:1.42;align-items:flex-start;margin:12px 0}
+  .calendar-note>svg {display:none}
+  .calendar-note button {font-size:12px;min-height:42px}
+  .agenda-day {grid-template-columns:94px minmax(0,1fr);gap:8px}
+  .agenda-day>button {font-size:14px;padding-inline:5px}
+  .agenda-class {display:flex;flex-direction:column;align-items:start;gap:4px}
+  .agenda-class time {font-size:13px}
+  .agenda-class .fine {padding-left:18px;font-size:12px}
+  .agenda-class .fine:empty {display:none}
+}
+@media (max-width:365px){
+  .period-controls .today-button {font-size:13px;padding-inline:9px}
+  .calendar-actions {gap:5px}
+  .calendar-actions select {width:80px;font-size:13px;padding-inline:5px 1px}
+  .month-body {padding-inline:10px}
+  .month-body h3 {font-size:18px}
+  .month-picker .icon {width:40px}
+}

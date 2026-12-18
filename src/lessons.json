@@ -1,0 +1,306 @@
+[
+  {
+    "key": "slope",
+    "subjectId": "calc",
+    "days": 1,
+    "number": 8,
+    "title": "The derivative as a slope",
+    "tags": [
+      "Derivatives",
+      "Tangents"
+    ],
+    "brief": [
+      "A secant line measures average change between two points.",
+      "The tangent is the limiting position of the secant.",
+      "For f(x) = x², the slope at x = a is 2a.",
+      "At a = 1, the tangent rises two units for every step to the right.",
+      "At the bottom of the parabola, the tangent is horizontal."
+    ],
+    "lines": [
+      "Draw a parabola, y equals x squared. Imagine walking from left to right along that path. How steep is it at one particular point?",
+      "Start with two points. The change in height divided by the horizontal distance gives the slope of the line joining them. We call this a secant.",
+      "Move the second point toward the first. The secant turns until it becomes the tangent. Its limiting slope is the derivative.",
+      "At a point with input a, take a second point at a plus h. The difference in heights is two a times h, plus h squared.",
+      "Divide by h while the points are still apart. That leaves two a plus h. Only now do we let h approach zero.",
+      "The slope is twice a. At one, that means two units up for every unit to the right. At negative one, the slope is negative two.",
+      "Try the vertex. When a is zero, the tangent is level, even though the curve rises on either side. A flat tangent describes a single instant."
+    ],
+    "notes": [
+      "Think of the curve as a road. The derivative gives the tilt of a bicycle wheel at one spot.",
+      "A secant is like a ramp connecting two spots on a hill. Its slope averages the whole stretch.",
+      "Zoom in on the curve until it looks straight. The tangent has that tilt. You can approach it by sliding the two points together.",
+      "Expand (a + h)² − a². The two copies of a² cancel, leaving 2ah + h².",
+      "If you set h to zero too soon, you divide by zero. For h ≠ 0, (2ah + h²)/h = 2a + h. The limit is now safe to take.",
+      "On y = x² the slope is 2a. At a = 1, a tiny step of 0.01 to the right raises y by about 0.02.",
+      "The tangent tells you the direction right here. At the lowest point, the slope switches sign and passes through zero."
+    ],
+    "marks": [
+      null,
+      "key_concept",
+      "confused",
+      null,
+      "confused",
+      "exam_hint",
+      null
+    ]
+  },
+  {
+    "key": "momentum",
+    "subjectId": "phys",
+    "days": 2,
+    "number": 6,
+    "title": "Momentum and collisions",
+    "tags": [
+      "Momentum",
+      "Conservation"
+    ],
+    "brief": [
+      "Momentum is mass times velocity.",
+      "An isolated pair keeps its total momentum.",
+      "When carts stick, they share a single final velocity."
+    ],
+    "lines": [
+      "Let two carts roll along a level track. We choose right as the positive direction before we write down any numbers.",
+      "Momentum is mass times velocity. That means the sign matters. A cart going left contributes negative momentum.",
+      "During a collision the carts give each other equal and opposite impulses. Without an outside impulse, their total momentum stays the same.",
+      "Take a two kilogram cart moving right at three meters per second. It hits a stationary one kilogram cart and sticks to it.",
+      "Six units of momentum are shared by three kilograms. The joined carts travel right at two meters per second."
+    ],
+    "notes": [
+      "Pick a direction first so both velocities use the same sign convention.",
+      "Velocity has direction. Changing the direction flips the sign of momentum.",
+      "What one cart loses, the other gains. Add their momenta before and after to check.",
+      "The second cart contributes mass but zero initial momentum.",
+      "Divide 6 kg·m/s by the combined mass of 3 kg. The result is 2 m/s."
+    ],
+    "marks": [
+      null,
+      "exam_hint",
+      "confused",
+      null,
+      "key_concept"
+    ]
+  },
+  {
+    "key": "light",
+    "subjectId": "bio",
+    "days": 3,
+    "number": 5,
+    "title": "Light reactions in photosynthesis",
+    "tags": [
+      "Chloroplasts",
+      "ATP"
+    ],
+    "brief": [
+      "Chlorophyll absorbs light.",
+      "Splitting water releases oxygen.",
+      "A proton gradient drives ATP synthesis."
+    ],
+    "lines": [
+      "Look inside a chloroplast. The folded membranes hold pigments that absorb energy from light.",
+      "Light excites an electron in a reaction center. Splitting water replaces the lost electrons and releases oxygen.",
+      "As electrons move along the transport chain, protons accumulate on one side of the membrane.",
+      "Protons flow back through a protein called A T P synthase. The flow supplies the energy to make A T P.",
+      "The cell can now use that chemical energy to help build sugars from carbon dioxide."
+    ],
+    "notes": [
+      "Think of the membrane as a workbench holding all the light collectors.",
+      "The oxygen released comes from water. Follow the split water molecule to see why.",
+      "The membrane acts like a dam. A difference in proton concentration stores energy.",
+      "ATP synthase is like a turbine. The returning protons power it.",
+      "The Calvin cycle uses ATP and NADPH to turn carbon dioxide into organic molecules."
+    ],
+    "marks": [
+      "key_concept",
+      null,
+      "confused",
+      null,
+      "exam_hint"
+    ]
+  },
+  {
+    "key": "print",
+    "subjectId": "hist",
+    "days": 4,
+    "number": 4,
+    "title": "The spread of print",
+    "tags": [
+      "Movable type",
+      "Europe"
+    ],
+    "brief": [
+      "Printing traditions predate the European press.",
+      "Movable type can be rearranged.",
+      "Larger print runs helped ideas travel faster."
+    ],
+    "lines": [
+      "Long before printed books became common in Europe, printers in East Asia had developed woodblock printing and movable type.",
+      "A wooden block holds a whole page. Movable type lets a printer reuse individual characters in a new arrangement.",
+      "In fifteenth century Europe, metal type, oil based ink and the press were brought together into a practical printing system.",
+      "Setting the first page took work, but making more copies was faster. A large audience could encounter the same text.",
+      "When you study a pamphlet, ask who could read it, who paid for it, and where it traveled."
+    ],
+    "notes": [
+      "Start the timeline in East Asia to understand how different printing traditions developed.",
+      "Picture a box of letter stamps. They can spell a different word each time.",
+      "A press was one part of a system that also needed ink, type and skilled workers.",
+      "The first copy took preparation. Each additional copy spread that cost across more readers.",
+      "A pamphlet is evidence of an intended audience as well as an argument."
+    ],
+    "marks": [
+      null,
+      "key_concept",
+      null,
+      "exam_hint",
+      null
+    ]
+  },
+  {
+    "key": "limits",
+    "subjectId": "calc",
+    "days": 6,
+    "number": 7,
+    "title": "Limits and continuity",
+    "tags": [
+      "Limits",
+      "Continuity"
+    ],
+    "brief": [
+      "A limit describes nearby behavior.",
+      "Continuity requires a matching function value.",
+      "One missing point can break continuity."
+    ],
+    "lines": [
+      "A limit describes where the outputs are heading as we approach an input. We can approach that input from either side.",
+      "For a two sided limit, the values from the left and right have to approach the same result.",
+      "Imagine a straight line with one missing point. The neighboring heights still tell us where the hole belongs.",
+      "To make the function continuous there, fill the hole at exactly that limiting height.",
+      "A jump is different. If the two sides approach different heights, changing a single point cannot fix the jump."
+    ],
+    "notes": [
+      "Look at the nearby outputs before you look at the exact point.",
+      "If one side tends to 2 and the other to 3, there is no single limit.",
+      "A missing value can still have a limit because limits depend on nearby values.",
+      "Continuity means the value at the point agrees with the limit.",
+      "One replacement value cannot join two different limiting heights."
+    ],
+    "marks": [
+      null,
+      "key_concept",
+      "confused",
+      null,
+      "exam_hint"
+    ]
+  },
+  {
+    "key": "motion",
+    "subjectId": "phys",
+    "days": 7,
+    "number": 5,
+    "title": "Reading motion graphs",
+    "tags": [
+      "Velocity",
+      "Motion"
+    ],
+    "brief": [
+      "Position is read from height.",
+      "Velocity is read from slope.",
+      "Returning to the start gives zero net displacement."
+    ],
+    "lines": [
+      "Time runs along the horizontal axis. The height of the graph tells us where the object is.",
+      "Velocity measures how quickly position changes. Read it from the slope of a position graph.",
+      "A horizontal segment means the object has stopped, even if that segment sits high above the axis.",
+      "A negative slope means the object moves in the direction we chose to call negative.",
+      "Returning to the starting point gives zero displacement. The distance traveled can still be large."
+    ],
+    "notes": [
+      "A point on this graph pairs one instant with one position.",
+      "Divide the change in position by the time interval to find average velocity.",
+      "Height tells you position. A constant height means that position stays fixed.",
+      "A downward line describes a negative velocity.",
+      "Displacement compares endpoints. Distance counts the entire trip."
+    ],
+    "marks": [
+      null,
+      "key_concept",
+      "confused",
+      null,
+      "exam_hint"
+    ]
+  },
+  {
+    "key": "cell",
+    "subjectId": "bio",
+    "days": 8,
+    "number": 4,
+    "title": "Transport across membranes",
+    "tags": [
+      "Diffusion",
+      "Osmosis"
+    ],
+    "brief": [
+      "Molecules move randomly.",
+      "Net diffusion follows a concentration gradient.",
+      "Water moves across a selective membrane by osmosis."
+    ],
+    "lines": [
+      "A cell membrane separates two solutions. Some molecules can pass through it more easily than others.",
+      "Molecules move randomly in both directions. More start on the crowded side, so more tend to leave that side.",
+      "That net movement down a concentration gradient is diffusion. It needs no direct energy from the cell.",
+      "Osmosis describes the movement of water through a selectively permeable membrane.",
+      "At equilibrium molecules still move. The flows in opposite directions balance each other."
+    ],
+    "notes": [
+      "A selective barrier lets some molecules cross and keeps others out.",
+      "Random motion still has a net result if more molecules start on one side.",
+      "Diffusion spreads particles down a gradient.",
+      "In osmosis the moving substance is water.",
+      "Equilibrium balances flows while individual particles keep moving."
+    ],
+    "marks": [
+      null,
+      "confused",
+      "key_concept",
+      null,
+      "exam_hint"
+    ]
+  },
+  {
+    "key": "sources",
+    "subjectId": "hist",
+    "days": 9,
+    "number": 3,
+    "title": "Reading primary sources",
+    "tags": [
+      "Evidence",
+      "Context"
+    ],
+    "brief": [
+      "Identify the author and audience.",
+      "Compare independent accounts.",
+      "Separate an observation from an inference."
+    ],
+    "lines": [
+      "Begin with the document itself. Who made it, when was it made, and for whom?",
+      "A private letter and a public speech can describe the same event in very different ways.",
+      "The intended audience shapes what an author explains, exaggerates or leaves unsaid.",
+      "Compare the account with independent evidence. Repetition alone does not guarantee agreement between independent witnesses.",
+      "When you write about a source, separate what it says from what you infer."
+    ],
+    "notes": [
+      "Identify the circumstances of creation before judging the claims.",
+      "A private letter may include details that a public speaker leaves out.",
+      "Consider which ideas the author expected readers to share.",
+      "Check whether one account simply copied another.",
+      "Quote the evidence before drawing your conclusion."
+    ],
+    "marks": [
+      null,
+      null,
+      "key_concept",
+      "confused",
+      "exam_hint"
+    ]
+  }
+]

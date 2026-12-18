@@ -1,0 +1,318 @@
+import { useEffect, useRef, useState } from 'react'
+import { isTauri } from '@tauri-apps/api/core'
+import { getCurrentWindow } from '@tauri-apps/api/window'
+import type { KeyStatus, Provider, RecordingStatus, Subject } from './contract'
+import { desktopLibrary, finishSession, optionsFor, recoverSession, withTranscript } from './desktop'
+import { defaultLanguage, startSession, type Library } from './model'
+import { library, problem, providerKeys, recorder, type Study } from './native'
+import { saveImport, type PendingImport } from './imports'
+
+type Update = (prev:Library) => Library
+type Reports = Record<string, RecordingStatus>
+type Controls = 'pause' | 'resume' | 'finish' | 'discard'
+
+// There is one owner of recorder events even while reading a different lecture.
+// Only explicit study edits, session checkpoints and completed text reach SQLite.
+export function useWorkspace(initial: Library) {
+  const [db, render] = useState(() => desktopLibrary(initial))
+  const live = useRef(db)
+  const [saveStatus, saved] = useState('Saving…')
+  const changes = useRef(0)
+  const generation = useRef(0)
+  const [revision, refresh] = useState(0)
+  const [locked, disable] = useState(false)
+  const replacing = useRef(false)
+  const [issue, fail] = useState('')
+  const [keys, setKeys] = useState<KeyStatus>()
+  const [keyError, keyIssue] = useState('')
+  const [keyBusy, testing] = useState<Provider|'status'|null>('status')
+  const [reports, display] = useState<Reports>({})
+  const known = useRef<Reports>({})
+  const reading = useRef(new Map<string,symbol>())
+  const [draft, preview] = useState('')
+  const [ready, scanned] = useState(false)
+  const [recovery, recovered] = useState(!!initial.session)
+  const [recordError, recordIssue] = useState('')
+  const [command, executing] = useState('')
+  const controlling = useRef(false)
+  const hasCode = useRef(false)
+  const importing = useRef<'running' | 'unsaved' | null>(null)
+
+  function current() { return live.current }
+  function apply(next:Library) {
+    live.current = next
+    render(next)
+  }
+  async function write(next:Library) {
+    const seq = ++changes.current
+    saved('Saving…')
+    try {
+      await library.save(next)
+      if (changes.current===seq) saved('Saved locally')
+    } catch(e) {
+      if (changes.current===seq) saved(problem(e))
+      throw e
+    }
+  }
+  function change(fn:Update) {
+    if (replacing.current) return
+    const next = fn(current())
+    if (next===current()) return
+    apply(next)
+    void write(next).catch(()=>{})
+  }
+  function updateKeys(provider:Provider|'status', request:Promise<KeyStatus>) {
+    testing(provider)
+    keyIssue('')
+    return request.then(status => {setKeys(status); return status})
+      .catch(e=>{keyIssue(problem(e));throw e})
+      .finally(()=>testing(null))
+  }
+  function checkKeys() {void updateKeys('status',providerKeys.status()).catch(()=>{})}
+
+  function remember(report:RecordingStatus) {
+    const prev = known.current[report.lectureId]
+    if (prev && (prev.completed > report.completed || prev.durationSec > report.durationSec ||
+      (prev.state==='finished' && report.state!=='finished'))) return false
+    known.current = {...known.current,[report.lectureId]:report}
+    display(known.current)
+    return true
+  }
+
+  async function refreshText(id:string) {
+    const before = generation.current
+    const ticket = Symbol()
+    reading.current.set(id,ticket)
+    const valid = () => before===generation.current && !replacing.current && reading.current.get(id)===ticket
+    try {
+      const result = await recorder.read(id)
+      if (!valid() || result.status.lectureId !== id) return
+      if (current().session?.lecture.id===id) {
+        preview(result.segments.slice(-3).map(row=>row.text).join(' '))
+        return
+      }
+      if (!current().lectures.some(l=>l.id===id) || current().samples[id]) return
+      if (remember(result.status)) change(d=>withTranscript(d,result))
+    } catch(e) {
+      if (valid() && e!=='no_audio') fail(problem(e))
+    } finally {
+      if (valid()) reading.current.delete(id)
+    }
+  }
+
+  function progress(report:RecordingStatus) {
+    const id = report.lectureId
+    const prev = known.current[id]
+    const active = current().session?.lecture.id===id
+    if (replacing.current || (!active && !current().lectures.some(l=>l.id===id)) || current().samples[id]) return
+    if (!remember(report)) return
+    if (report.completed !== (prev?.completed ?? 0)) void refreshText(id)
+  }
+
+  async function scan(recover = true) {
+    const before = generation.current
+    try {
+      const all = await recorder.list()
+      if (before !== generation.current || replacing.current) return
+      known.current=Object.fromEntries(all.map(r=>[r.lectureId,r]))
+      display(known.current)
+      const session = current().session
+      if(session && recover) {
+        const id=session.lecture.id
+        const status=known.current[id]
+        if(status?.state==='finished') {
+          change(d=>finishSession(d,status))
+          recovered(false)
+        } else if (!status) {
+          // A saved M1 practice timer or zero-audio crash has no local capture on disk.
+          change(d=>d.session?.lecture.id===id ? {...d,session:null} : d)
+          recovered(false)
+        } else {
+          recovered(true)
+          const lang = status.language || defaultLanguage
+          if (session.transcribe !== status.transcribe || session.language !== lang) {
+            change(d=>d.session?.lecture.id===id ? {
+              ...d,
+              session:{...d.session, transcribe:status.transcribe, language:lang},
+            } : d)
+          }
+          if(status.completed) void refreshText(id)
+        }
+      }
+      for(const r of all) {
+        if (r.state==='finished' && !current().samples[r.lectureId] &&
+          current().lectures.some(l=>l.id===r.lectureId)) void refreshText(r.lectureId)
+      }
+      scanned(true)
+    } catch(e) { if(before===generation.current) recordIssue(problem(e)) }
+  }
+
+  // Restores, imports and explicit deletions commit through the native wrapper.
+  // Invalidate in-flight transcript reads before crossing that boundary.
+  async function replace(run:(db:Library)=>Promise<Library>, inserting = false) {
+    if(replacing.current || controlling.current) throw 'recorder_busy'
+    replacing.current=true
+    disable(true)
+    generation.current++
+    reading.current.clear()
+    try {
+      const next = await run(current())
+      ++changes.current
+      apply(next)
+      saved('Saved locally')
+      refresh(generation.current)
+    } finally {
+      replacing.current=false
+      disable(false)
+      if (!current().session) scanned(false)
+      // Imports can finish while the mic is live. Reconcile early transcription
+      // events without treating the ongoing recording as a recovered session.
+      void scan(!inserting)
+    }
+  }
+  function insertImport(pending: PendingImport) {
+    return replace(d => saveImport(d, pending), true)
+  }
+  async function restore(study:Study) {
+    await replace(d=>library.restore({...d,useClock:true},study))
+  }
+  async function deleteLecture(id:string) {
+    let warning:string|null=null
+    await replace(async d=>{
+      const result=await library.deleteLecture(d,id)
+      warning=result.audioError
+      return result.next
+    })
+    if(warning) fail('Lecture removed. Local audio cleanup failed. '+warning)
+  }
+
+  async function control(action:string, run:()=>Promise<void>) {
+    if(controlling.current || replacing.current) return false
+    controlling.current=true
+    executing(action)
+    recordIssue('')
+    try {
+      await run()
+      return true
+    } catch(e) {
+      recordIssue(problem(e))
+      const id=current().session?.lecture.id
+      if(id) {
+        try { remember(await recorder.status(id)) }
+        catch {recovered(true)}
+      }
+      return false
+    } finally {
+      controlling.current=false
+      executing('')
+    }
+  }
+  function start(s:Subject) {
+    return control('start', async()=>{
+      if (current().session || !current().subjects.some(o=>o.id===s.id)) throw 'recorder_busy'
+      const cfg=optionsFor(current(),s,!!keys?.deepgram)
+      const session={...startSession(current(),s.id,new Date()),transcribe:cfg.transcribe,language:cfg.language}
+      const id=session.lecture.id
+      recovered(false)
+      preview('')
+      // Persist the association before starting the microphone, even if Windows exits immediately.
+      const next={...current(),session}
+      apply(next)
+      try {
+        await write(next)
+        remember(await recorder.start({lectureId:id,...cfg}))
+      } catch(e) {
+        try { remember(await recorder.status(id)); recovered(true) }
+        catch(reason) { if(reason==='no_audio') change(d=>({...d,session:null}))
+          else recovered(true) }
+        throw e
+      }
+    })
+  }
+  function manage(action:Controls, id:string) {
+    return control(action, async()=>{
+      const ss = current().session
+      if(ss?.lecture.id!==id) throw 'session'
+      if(action==='discard') {
+        try {await recorder.discard(id)}
+        catch(e) { if (e!=='no_audio') throw e }
+        reading.current.delete(id)
+        const next={...known.current}
+        delete next[id]
+        display(known.current=next)
+        change(d=>({...d,session:null}))
+        preview('')
+        recovered(false)
+      } else if(action==='finish') {
+        const status=known.current[id]?.state==='finished' ? known.current[id] : await recorder.finish(id)
+        remember(status)
+        const next=finishSession(current(),status)
+        if(next.session) throw 'empty_audio'
+        apply(next)
+        recovered(false)
+        preview('')
+        await write(next)
+        await refreshText(id)
+      } else {
+        const status=await recorder[action](id)
+        remember(status)
+        recovered(false)
+        change(d=>d.session?.lecture.id===id ?
+          {...d,session:{...d.session,elapsed:status.durationSec,runningSince:null}} : d)
+      }
+    })
+  }
+  function recover(status:RecordingStatus,s:Subject) {
+    change(d=>recoverSession(d,status,s.id))
+    recovered(true)
+    if(status.completed) void refreshText(status.lectureId)
+  }
+  function discardOrphan(id:string) {
+    return control('discard', async()=>{
+      try { await recorder.discard(id) }
+      catch(e) { if (e!=='no_audio') throw e }
+      reading.current.delete(id)
+      const next={...known.current}
+      delete next[id]
+      display(known.current=next)
+    })
+  }
+  async function retry(id:string) {
+    const before=generation.current
+    const status=await recorder.retry(id)
+    if(before!==generation.current) return
+    progress(status)
+    await refreshText(id)
+  }
+  useEffect(()=>{
+    let active=true
+    let stop:(()=>void)|undefined, close:(()=>void)|undefined
+    void write(current()).catch(()=>{})
+    checkKeys()
+    void recorder.onProgress(s=>{if(active)progress(s)}).then(unlisten=>{
+      if(!active) return unlisten()
+      stop=unlisten
+    }).catch(e=>{if(active) fail(problem(e))})
+    void scan()
+    if (isTauri()) {
+      void getCurrentWindow().onCloseRequested(async event=>{
+        if (hasCode.current || replacing.current || controlling.current || importing.current) {
+          event.preventDefault()
+          if (hasCode.current) window.dispatchEvent(new CustomEvent('moose:pairing-blocked'))
+          if (importing.current === 'unsaved') window.dispatchEvent(new CustomEvent('moose:import-blocked'))
+          document.querySelector<HTMLElement>('#saved-pairing')?.focus()
+          return
+        }
+        try {await library.save(current())}
+        catch(e) { saved(problem(e)) }
+      }).then(fn=>{if(active) close=fn; else fn()}).catch(e=>fail(problem(e)))
+    }
+    return ()=>{active=false;generation.current++;stop?.();close?.()}
+  },[])
+  const orphans=Object.values(reports).filter(r=>r.state!=='finished' &&
+    r.lectureId!==db.session?.lecture.id && !db.lectures.some(l=>l.id===r.lectureId))
+  return {db,change,current,saveStatus,locked,revision,generation,issue,fail,restore,deleteLecture,hasCode,importing,insertImport,
+    keys,keyError,keyBusy,checkKeys,updateKeys,
+    capture:{reports,ready,recovery,recordError,command,draft,orphans,scan,start,manage,retry,recover,discardOrphan,refreshText}}
+}
+export type Workspace = ReturnType<typeof useWorkspace>

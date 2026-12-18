@@ -1,0 +1,48 @@
+name: moose android preview
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: check the local app and bridge
+        run: |
+          npm ci
+          npm run check
+          npm run build
+          npm test
+      - name: prepare the android toolchain
+        run: |
+          test -d "$ANDROID_HOME/ndk"
+          ndk="$(find "$ANDROID_HOME/ndk" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          test -d "$ndk/toolchains"
+          echo "NDK_HOME=$ndk" >> "$GITHUB_ENV"
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+          rustup update stable --no-self-update
+          rustup default stable
+          rustup target add aarch64-linux-android
+      - name: generate the android shell and install the approved icons
+        run: |
+          npm run tauri -- android init --ci --skip-targets-install
+          cp -R icons/android/res/. src-tauri/gen/android/app/src/main/res/
+      - name: build an arm64 debug apk
+        run: npm run tauri -- android build --ci --apk --debug --target aarch64
+      - uses: actions/upload-artifact@v7
+        with:
+          name: moose-android-arm64-preview
+          path: src-tauri/gen/android/app/build/outputs/apk/**/*.apk
+          if-no-files-found: error
+          retention-days: 7

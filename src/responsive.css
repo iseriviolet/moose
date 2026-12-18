@@ -1,0 +1,1008 @@
+/* Compact rail and narrow study panes. Layouts follow the available workspace. */
+@media (min-width: 1101px) {
+  .app.compact {
+    --rail: 84px;
+  }
+  .compact .sidebar {
+    padding-inline: 12px;
+  }
+  .compact .logo-row {
+    flex-direction: column;
+    padding: 0;
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+  .compact
+    :is(
+      .brand span,
+      .find span,
+      .find kbd,
+      .subject-nav .caps,
+      .nav-link span:not(.dot, .record-dot),
+      .fern
+    ) {
+    display: none;
+  }
+  .compact :is(.find, .nav-link) {
+    justify-content: center;
+    padding-inline: 0;
+  }
+  .compact .find {
+    border-color: transparent;
+  }
+  .compact .subject-nav .dot {
+    margin: 0;
+  }
+}
+@media (max-width: 1300px) {
+  .app {
+    --pad: clamp(18px, 2.2vw, 28px);
+  }
+  .home-grid {
+    gap: 2.6vw;
+  }
+}
+@media (min-width: 701px) and (max-width: 1100px) {
+  .app {
+    --rail: 78px;
+    --pad: 3.7vw;
+  }
+  .sidebar {
+    padding-inline: 11px;
+  }
+  .logo-row {
+    padding: 0;
+    justify-content: center;
+    margin-bottom: 24px;
+  }
+  .brand span,
+  .find span,
+  .find kbd,
+  .subject-nav .caps,
+  .nav-link span:not(.dot, .record-dot),
+  .fern,
+  .collapse {
+    display: none;
+  }
+  .find,
+  .nav-link {
+    justify-content: center;
+    padding-inline: 0;
+  }
+  .find {
+    border-color: transparent;
+  }
+  .subject-nav .dot {
+    margin: 0;
+    width: 11px;
+    height: 11px;
+  }
+  .nav-link svg {
+    width: 22px;
+    height: 22px;
+  }
+}
+@media (max-width: 1120px) {
+  .page-heading {
+    padding-block: 14px 12px;
+    min-height: 68px;
+  }
+  .reader-grid {
+    grid-template-columns: minmax(0, 1.5fr) minmax(280px, 1fr);
+    gap: 20px;
+  }
+  .jump {
+    font-size: 17.5px;
+    gap: 7px;
+    grid-template-columns: 50px 1fr;
+    padding-inline: 10px;
+  }
+  .stamp {
+    margin-left: 67px;
+  }
+  .debrief {
+    font-size: 13px;
+  }
+  .cover {
+    width: 48px;
+    height: 48px;
+  }
+  .lecture-row {
+    gap: 12px;
+    padding-block: 17px;
+  }
+  .bookmark {
+    display: none;
+  }
+  .recent .metadata {
+    font-size: 12.5px;
+  }
+  .home-grid {
+    gap: 32px;
+    grid-template-columns: minmax(0, 1.5fr) minmax(246px, 1fr);
+  }
+  .agenda-row {
+    gap: 12px;
+    min-height: 77px;
+  }
+  .capture-copy {
+    padding: 32px;
+  }
+  .class-name,
+  .capture h2 {
+    font-size: 43px;
+  }
+  .woodland {
+    width: 67%;
+  }
+  .tutor-grid {
+    gap: 20px;
+  }
+  .graph {
+    padding: 14px 16px;
+  }
+  .filters {
+    gap: 5px;
+  }
+  .filters button {
+    font-size: 12.5px;
+    padding: 6px 8px;
+  }
+}
+@media (max-width: 920px) {
+  .title-date {
+    gap: 14px;
+  }
+  .date {
+    font-size: 14px;
+    padding-left: 14px;
+  }
+  .tools {
+    gap: 10px;
+  }
+  .home-grid {
+    grid-template-columns: 1fr;
+  }
+  .home-grid .bookmark {
+    display: flex;
+  }
+  .timeline {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 16px;
+    padding-bottom: 17px;
+  }
+  .agenda-row {
+    display: grid;
+    grid-template-columns: 18px 1fr;
+    gap: 4px;
+    min-height: 0;
+  }
+  .pin {
+    grid-area: 1/1;
+  }
+  .pin:after {
+    display: none;
+  }
+  .agenda-row time {
+    grid-area: 1/2;
+    text-align: left;
+  }
+  .agenda-copy {
+    grid-column: 1/-1;
+    text-align: left;
+  }
+  .ask-small {
+    margin-top: 8px;
+  }
+  .woodland {
+    width: 64%;
+    height: 100%;
+    object-fit: cover;
+    object-position: 76% center;
+    mask-image: linear-gradient(to right, transparent 0%, black 32%);
+    -webkit-mask-image: linear-gradient(to right, transparent 0%, black 32%);
+  }
+  .capture-copy {
+    padding: 29px;
+  }
+  .demo-info {
+    padding-inline: 5px;
+  }
+  .in-progress .scene {
+    height: calc(100% - 114px);
+  }
+  .marker-panel {
+    padding: 15px 18px;
+  }
+  .marker-buttons {
+    gap: 9px;
+  }
+  .marker-buttons button {
+    gap: 7px;
+    font-size: 13px;
+  }
+  .marker-buttons button > span:last-child {
+    margin-left: 0;
+  }
+  .reader-grid {
+    display: flex;
+    flex-direction: column;
+  }
+  .reader-side {
+    display: flex;
+    align-items: flex-start;
+    gap: 16px;
+  }
+  .reader-side details {
+    flex: 1;
+  }
+  .debrief {
+    width: auto;
+    margin-top: 3px;
+  }
+  .player {
+    margin: 18px 0 24px;
+    gap: 10px;
+    padding: 9px 12px;
+  }
+  .track {
+    gap: 8px;
+  }
+  .tutor-grid {
+    grid-template-columns: minmax(0, 1.25fr) minmax(268px, 1fr);
+    gap: 16px;
+  }
+  .answer p {
+    font-size: 17px;
+  }
+  .graph h3 {
+    font-size: 21px;
+  }
+  .bubble {
+    max-width: 95%;
+  }
+  .tutor .fine {
+    font-size: 12.5px;
+  }
+  .book {
+    gap: 9px;
+  }
+}
+@media (max-width: 820px) {
+  .device-count {
+    display: none;
+  }
+  .class-detail {
+    font-size: 13.5px;
+    max-width: 48%;
+  }
+  .class-name,
+  .capture h2 {
+    font-size: 39px;
+  }
+  .record-actions {
+    gap: 5px;
+  }
+  .record-actions button:not(.demo-info) {
+    padding: 0 15px;
+    font-size: 14px;
+  }
+  .capture-copy {
+    padding: 27px 23px;
+  }
+  .woodland {
+    width: 60%;
+    object-position: 74% center;
+    mask-image: linear-gradient(to right, transparent 5%, black 38%);
+    -webkit-mask-image: linear-gradient(to right, transparent 5%, black 38%);
+  }
+  .marker-buttons button {
+    flex-wrap: wrap;
+  }
+  .two .choice {
+    gap: 7px;
+  }
+  .book {
+    padding: 12px;
+  }
+}
+@media (max-width: 760px) {
+  .tutor-grid {
+    grid-template-columns: 1fr;
+    gap: 22px;
+  }
+  .conversation {
+    height: auto;
+    display: contents;
+  }
+  .feed {
+    overflow: visible;
+    max-height: none;
+    padding-right: 5px;
+  }
+  .bubble {
+    scroll-margin-top: 15px;
+  }
+  .welcome {
+    padding-block: 20px;
+  }
+  .graph {
+    margin: 0 auto;
+    width: 100%;
+    max-width: 470px;
+  }
+  .composer {
+    grid-row: 3/4;
+    position: static;
+    background: var(--background);
+    padding-top: 10px;
+    z-index: 2;
+  }
+  .empty-chat .composer {
+    grid-row: 2;
+  }
+  .graph .plot {
+    max-height: 295px;
+  }
+  .tutor .bubble {
+    font-size: 16px;
+  }
+  .tutor-top select {
+    max-width: 156px;
+  }
+}
+@media (max-width: 700px) {
+  .app {
+    --rail: 0px;
+    --pad: clamp(15px, 4.8vw, 29px);
+    --foot: calc(68px + env(safe-area-inset-bottom));
+  }
+  main {
+    padding-bottom: calc(var(--foot) + 26px);
+  }
+  .sidebar {
+    inset: auto 0 0 0;
+    width: 100%;
+    height: var(--foot);
+    padding: 5px 8px env(safe-area-inset-bottom);
+    border: none;
+    border-top: 1px solid var(--border);
+    overflow: visible;
+  }
+  .sidebar :is(.logo-row, .find, .subject-nav, .sidebar-foot) {
+    display: none;
+  }
+  .sidebar nav {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+  }
+  .sidebar .nav-link {
+    flex-direction: column;
+    justify-content: center;
+    text-align: center;
+    gap: 4px;
+    height: 56px;
+    position: relative;
+    font-size: 12px;
+    margin: 0;
+    padding: 0 3px;
+  }
+  .sidebar .record-dot {
+    position: absolute;
+    top: 9px;
+    right: 18%;
+  }
+  .sidebar .nav-link[aria-current='page'] {
+    background: none;
+  }
+  .nav-link svg {
+    width: 22px;
+    height: 22px;
+  }
+  .mobile-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: calc(13px + env(safe-area-inset-top)) 0 12px;
+    border-bottom: 1px solid var(--border);
+  }
+  .mobile-head .row {
+    gap: 3px;
+    margin-right: 0;
+  }
+  .mobile-head .brand {
+    font-size: 29px;
+    gap: 6px;
+  }
+  .mobile-head .brandmark {
+    width: 31px;
+    height: 31px;
+    transform: translateY(1px);
+  }
+  .icon {
+    width: 40px;
+    height: 40px;
+  }
+  .page-heading {
+    padding: 19px 0;
+    min-height: 76px;
+  }
+  .title-date {
+    flex-direction: column;
+    align-items: start;
+    gap: 2px;
+  }
+  .date {
+    padding: 0;
+    border: none;
+    font-size: 13px;
+    margin: 0;
+  }
+  .tools {
+    gap: 6px;
+  }
+  .tools .icon {
+    display: none;
+  }
+  .sync-pill {
+    padding: 6px 10px;
+    gap: 5px;
+    font-size: 12px;
+    min-height: 35px;
+  }
+  h1 {
+    font-size: 34px;
+  }
+  h2 {
+    font-size: 24px;
+  }
+  .home-grid {
+    gap: 26px;
+    margin-top: 26px;
+  }
+  .home-grid .bookmark {
+    display: none;
+  }
+  .section-head {
+    padding-bottom: 10px;
+  }
+  .section-head .text-link {
+    font-size: 13px;
+  }
+  .capture {
+    border-radius: 14px;
+  }
+  .capture-copy {
+    padding: 26px 21px;
+  }
+  .capture .class-name,
+  .capture-copy > h2 {
+    max-width: 60%;
+  }
+  .class-name,
+  .capture h2 {
+    font-size: 38px;
+  }
+  .record-actions {
+    gap: 8px;
+  }
+  .class-detail {
+    font-size: 13px;
+    gap: 7px;
+    max-width: 51%;
+  }
+  .record-actions button:not(.demo-info) {
+    height: 50px;
+    font-size: 15px;
+  }
+  .demo-info {
+    font-size: 12px;
+  }
+  .marker-panel {
+    padding: 15px;
+  }
+  .marker-buttons button {
+    position: relative;
+    flex-direction: column;
+    gap: 6px;
+    padding: 14px 4px;
+    font-size: 12.5px;
+  }
+  .marker-buttons button > span:last-child {
+    position: absolute;
+    top: 8px;
+    right: 7px;
+    font-size: 11.5px;
+  }
+  .marker-panel .fine {
+    font-size: 12px;
+  }
+  .marker-buttons button .symbol {
+    height: 30px;
+    width: 30px;
+    font-size: 21px;
+  }
+  .marker-buttons button .symbol.key_concept {
+    font-size: 28px;
+    padding-top: 8px;
+  }
+  .lecture-row {
+    gap: 12px;
+    padding-block: 15px;
+  }
+  .lecture-title {
+    font-size: 18.5px;
+    line-height: 1.22;
+  }
+  .metadata,
+  .recent .metadata {
+    font-size: 12px;
+  }
+  .lecture-copy .metadata {
+    margin-top: 5px;
+    gap: 2px 5px;
+  }
+  .agenda-subject {
+    font-size: 18px;
+    gap: 7px;
+  }
+  .books {
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin-bottom: 24px;
+  }
+  .book {
+    padding: 12px 10px;
+    gap: 7px;
+  }
+  .book .cover {
+    width: 39px;
+    height: 39px;
+  }
+  .book-name {
+    font-size: 18px;
+  }
+  .book .fine {
+    font-size: 11.5px;
+  }
+  .book > svg:last-child {
+    display: none;
+  }
+  .tabs {
+    gap: 14px;
+  }
+  .tabs button {
+    font-size: 14px;
+  }
+  .tabs button[aria-pressed='true']:after {
+    bottom: -11px;
+  }
+  .expanded {
+    align-items: flex-start;
+    padding: 20px 0;
+  }
+  .expanded .cover {
+    display: none;
+  }
+  .expanded .lecture-title {
+    font-size: 22px;
+  }
+  .expanded .arrow {
+    margin-top: 24px;
+  }
+  .expanded .caps {
+    letter-spacing: 0.05em;
+  }
+  .expanded .briefline {
+    font-size: 16px;
+  }
+  .reader-links {
+    margin-bottom: 11px;
+  }
+  .reader .caps {
+    font-size: 11px;
+  }
+  .article-title {
+    font-size: 31px;
+  }
+  .player {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 0 12px;
+    padding: 9px 13px;
+    margin: 18px 0 21px;
+  }
+  .controls {
+    gap: 8px;
+  }
+  .play {
+    width: 44px;
+    height: 44px;
+  }
+  .track {
+    grid-area: 2/1/3/3;
+    margin-top: 2px;
+  }
+  .player select {
+    grid-area: 1/2;
+  }
+  .reader-side {
+    display: block;
+  }
+  .reader-side details {
+    padding-block: 13px;
+  }
+  .reader-side summary {
+    font-size: 15px;
+  }
+  .debrief {
+    width: 100%;
+    margin-top: 12px;
+    font-size: 14px;
+  }
+  .filters {
+    margin-top: 12px;
+    gap: 7px;
+  }
+  .filters button {
+    min-height: 40px;
+    justify-content: center;
+  }
+  .jump {
+    grid-template-columns: 1fr;
+    gap: 2px;
+    padding: 12px;
+    font-size: 18px;
+  }
+  .jump time {
+    line-height: 1.6;
+  }
+  .stamp {
+    margin-left: 12px;
+    min-height: 34px;
+  }
+  .tutor-top {
+    gap: 10px;
+  }
+  .tutor-top .row {
+    gap: 8px;
+  }
+  .tutor-top .secondary {
+    padding: 7px 10px;
+    font-size: 13px;
+    gap: 6px;
+  }
+  .tutor-top .back {
+    margin: 0;
+    padding: 5px;
+    font-size: 13px;
+  }
+  .tutor-top select {
+    width: auto;
+    flex: 1;
+    min-width: 0;
+    height: 43px;
+    padding: 7px;
+  }
+  .tutor-top select,
+  .player select {
+    font-size: 14px;
+  }
+  .tutor-grid {
+    margin-top: 15px;
+  }
+  .composer {
+    padding-bottom: 8px;
+  }
+  html {
+    scroll-padding-bottom: calc(70px + env(safe-area-inset-bottom));
+  }
+  .toast {
+    bottom: calc(var(--foot) + 13px);
+  }
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
+  .sheet-head {
+    padding-top: 18px;
+  }
+}
+@media (min-width: 601px) and (max-width: 1120px) {
+  .capture .record-actions {
+    max-width: 66%;
+  }
+  .record-actions .capture-mode {
+    border-radius: 6px;
+    padding: 5px 7px;
+    background: var(--surface);
+  }
+}
+@media (max-width: 600px) {
+  .capture .scene {
+    height: 180px;
+    inset: 0 0 auto;
+    mask-image: linear-gradient(black 80%, transparent);
+  }
+  .long-title .class-name,
+  .capture .long-title > h2 {
+    font-size: clamp(22px, 6vw, 30px);
+  }
+  .woodland {
+    width: 64%;
+    height: 100%;
+    object-fit: cover;
+    object-position: 69% center;
+    mask-image: linear-gradient(to right, transparent 0%, black 40%);
+    -webkit-mask-image: linear-gradient(to right, transparent 0%, black 40%);
+  }
+  .capture-copy {
+    padding: 23px 18px 18px;
+    min-height: 270px;
+  }
+  .record-actions {
+    background: var(--surface);
+    position: relative;
+    gap: 11px;
+    width: calc(100% + 36px);
+    margin: 0 -18px -18px;
+    margin-top: auto;
+    padding: 15px 18px;
+  }
+  .record-actions button:not(.demo-info) {
+    flex: 1;
+  }
+  .capture .status {
+    font-size: 10.5px;
+  }
+  .class-name,
+  .capture h2 {
+    font-size: 35px;
+    gap: 7px;
+    margin-block: 12px 9px;
+    max-width: 77%;
+  }
+  .class-detail {
+    flex-wrap: wrap;
+    gap: 5px 7px;
+    max-width: 195px;
+  }
+  .class-detail .sep {
+    width: 100%;
+    height: 0;
+    margin: 0;
+  }
+  .recording-time {
+    flex-direction: column;
+    gap: 9px;
+    align-items: flex-start;
+  }
+  .wave {
+    height: 18px;
+  }
+  .wave i {
+    width: 1.5px;
+  }
+  .timeline {
+    display: block;
+  }
+  .agenda-row {
+    display: flex;
+    gap: 17px;
+    min-height: 76px;
+  }
+  .pin:after {
+    display: block;
+  }
+  .agenda-subject {
+    gap: 12px;
+  }
+  .book .cover {
+    display: none;
+  }
+  .book {
+    min-height: 85px;
+  }
+  .single .book {
+    min-height: 70px;
+  }
+  .single .cover {
+    display: block;
+  }
+  .book .book-name {
+    font-size: 19px;
+  }
+}
+@media (max-width: 480px) {
+  .filters {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .filters button {
+    border-radius: 9px;
+    font-size: 13px;
+  }
+  .capture-copy {
+    min-height: 284px;
+  }
+  .woodland {
+    width: 100%;
+    height: 100%;
+    object-position: 50% center;
+    mask-image: linear-gradient(105deg, transparent 40%, #0001 51%, black 65%);
+  }
+  .class-name,
+  .capture h2 {
+    font-size: clamp(28px, 8.3vw, 35px);
+    max-width: 63%;
+    justify-content: flex-start;
+    gap: 4px;
+    position: relative;
+  }
+  .class-name svg {
+    height: 17px;
+    width: 17px;
+  }
+  .class-detail {
+    max-width: min(148px, 48%);
+    font-size: 12.75px;
+    line-height: 1.45;
+  }
+  .capture .status {
+    font-size: 10px;
+  }
+  .in-progress .class-detail {
+    max-width: 50%;
+  }
+  .demo-info {
+    padding-inline: 0;
+  }
+  .record-actions button:not(.demo-info) {
+    padding: 0 9px;
+  }
+  .marker-panel {
+    padding: 14px 11px;
+  }
+  .marker-buttons {
+    gap: 6px;
+  }
+  .marker-buttons button {
+    font-size: 12px;
+  }
+  .cover {
+    width: 44px;
+    height: 44px;
+  }
+  .lecture-row {
+    gap: 10px;
+  }
+  .lecture-row .arrow {
+    width: 15px;
+  }
+  .lecture-title {
+    font-size: 18px;
+  }
+  .tutor-top .back svg {
+    display: none;
+  }
+  .lookup summary {
+    font-size: 12px;
+  }
+  .library .section-head .text-link {
+    font-size: 12px;
+    gap: 5px;
+  }
+  .sheet-head h2 {
+    font-size: 28px;
+  }
+}
+@media (max-width: 370px) {
+  .tools {
+    align-self: center;
+  }
+  .sync-pill {
+    gap: 3px;
+    padding: 6px 8px;
+  }
+  .date {
+    font-size: 12px;
+  }
+  .capture-copy {
+    padding-inline: 13px;
+  }
+  .record-actions {
+    padding-inline: 13px;
+    margin-inline: -13px;
+    width: calc(100% + 26px);
+  }
+  .demo-info svg {
+    display: none;
+  }
+  .record-actions button:not(.demo-info) {
+    font-size: 14px;
+  }
+  .marker-buttons button {
+    font-size: 11.5px;
+  }
+  .lecture-row .arrow {
+    display: none;
+  }
+  .tabs button {
+    font-size: 13px;
+  }
+  .class-detail {
+    font-size: 12px;
+    gap: 4px;
+    max-width: 129px;
+  }
+  .class-detail svg {
+    width: 13px;
+    height: 13px;
+  }
+  .capture .status {
+    font-size: 9.5px;
+    letter-spacing: 0.07em;
+  }
+  .class-name,
+  .capture h2 {
+    font-size: 27px;
+  }
+  .wave {
+    gap: 2px;
+  }
+  .tutor-top .secondary svg {
+    display: none;
+  }
+  .title-date h1 {
+    font-size: 30px;
+  }
+  .single .cover {
+    display: none;
+  }
+  .book .book-name {
+    font-size: 17px;
+  }
+  .sheet .choice {
+    font-size: 14px;
+    padding: 9px;
+  }
+  .keyfield .secondary {
+    padding: 0 11px;
+  }
+  .device .fine {
+    font-size: 12px;
+  }
+}
+@media (max-width: 600px) {
+  .capture .class-name,
+  .capture-copy > h2 {
+    max-width: 60%;
+    gap: 4px;
+  }
+  .class-detail .room {
+    max-width: 100px;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    overflow: hidden;
+  }
+  .class-detail .extra {
+    font: 500 12px/1.4 var(--ui);
+  }
+  .class-detail:has(.extra) svg {
+    display: none;
+  }
+  .capture-copy .record-actions {
+    z-index: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+    animation: none !important;
+    scroll-behavior: auto !important;
+  }
+}

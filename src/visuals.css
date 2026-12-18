@@ -1,0 +1,666 @@
+/* Slice 3b: KaTeX math, collapsible citations, Reader video stage, and Interactive Visual Studio */
+
+/* KaTeX math tuning for matte woodland paper */
+.math-inline .katex {
+  font-size: 1.04em;
+  color: inherit;
+}
+.math-block {
+  margin: 8px 0;
+  padding: 12px 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+}
+.math-block .katex-display {
+  margin: 0;
+}
+.reader-side li .katex {
+  font-size: 1em;
+}
+
+/* Collapsible citations in Tutor */
+.citations-box {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+.citations-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 11px;
+  min-height: 36px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--foreground-secondary);
+  font: 560 13px var(--ui);
+}
+.citations-toggle:hover {
+  color: var(--foreground);
+  border-color: var(--line);
+  background: var(--surface-hover);
+}
+.citations-toggle svg {
+  width: 15px;
+  height: 15px;
+}
+.citations-chevron {
+  transition: transform 0.18s ease;
+}
+.citations-toggle[aria-expanded='true'] .citations-chevron {
+  transform: rotate(180deg);
+}
+.citations-box .citation-list {
+  margin-top: 8px;
+  padding-top: 6px;
+  border-top: 0;
+}
+
+/* Optimistic message bubble, animated dots, fast-typing caret, and thought/steps disclosure */
+.bubble-pending {
+  animation: bubble-in 0.18s ease-out;
+}
+@keyframes bubble-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.typing-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 10px 14px;
+  margin-top: 10px;
+  border-radius: 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+.typing-dots i {
+  display: block;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--foreground-secondary);
+  opacity: 0.35;
+  animation: dot-bounce 1.2s ease-in-out infinite;
+}
+.typing-dots i:nth-child(2) {
+  animation-delay: 0.18s;
+}
+.typing-dots i:nth-child(3) {
+  animation-delay: 0.36s;
+}
+@keyframes dot-bounce {
+  0%, 80%, 100% {
+    opacity: 0.3;
+    transform: translateY(0);
+  }
+  40% {
+    opacity: 1;
+    transform: translateY(-3px);
+  }
+}
+.typing-caret {
+  display: inline-block;
+  width: 7px;
+  height: 15px;
+  margin-top: 4px;
+  border-radius: 2px;
+  background: var(--accent-text);
+  vertical-align: text-bottom;
+  animation: caret-blink 0.7s steps(2, start) infinite;
+}
+@keyframes caret-blink {
+  to {
+    opacity: 0;
+  }
+}
+.thought-box {
+  margin-top: 10px;
+}
+.thought-panel {
+  margin-top: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--foreground-secondary);
+  font: 400 13.5px/1.55 var(--ui);
+}
+.thought-steps {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 3px;
+}
+.thought-steps + .thought-reasoning {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+.thought-reasoning .md-body {
+  font: 400 13.5px/1.55 var(--ui);
+  color: var(--foreground-secondary);
+  gap: 6px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .bubble-pending,
+  .typing-dots i,
+  .typing-caret {
+    animation: none;
+  }
+  .typing-dots i {
+    opacity: 0.7;
+  }
+}
+
+/* Clickable visual pills on Tutor messages */
+.visual-pills {
+  margin-top: 10px;
+  gap: 8px;
+}
+.visual-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 11px;
+  min-height: 34px;
+  border-radius: 999px;
+  border: 1px solid var(--green-rule);
+  background: var(--green-wash);
+  color: var(--moss-text);
+  font: 560 12.5px var(--ui);
+  max-width: 100%;
+}
+.visual-pill:hover {
+  border-color: var(--moss-text);
+}
+.visual-pill[aria-pressed='true'] {
+  background: var(--primary-muted);
+  border-color: var(--accent-text);
+  color: var(--accent-text);
+}
+.visual-pill svg {
+  width: 14px;
+  height: 14px;
+}
+.visual-pill span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Visual Studio interactive controls */
+.visual-studio {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  align-items: stretch;
+  gap: 12px;
+}
+.visual-studio > * {
+  flex: 0 0 auto;
+}
+.visual-studio h3 {
+  margin: 0;
+  line-height: 1.25;
+}
+.visual-studio.compact {
+  padding: 12px 14px 14px;
+  border-radius: 12px;
+  margin-top: 10px;
+}
+.visual-studio.compact h3 {
+  font-size: 18px;
+  margin: 0;
+}
+.visual-head {
+  gap: 8px;
+  min-height: 30px;
+}
+.visual-head .icon {
+  width: 32px;
+  height: 32px;
+}
+.studio-toggle {
+  min-height: 32px;
+  border-radius: 7px;
+  padding: 0 5px;
+  margin-left: -5px;
+  gap: 8px;
+}
+.studio-toggle:hover {
+  color: var(--foreground);
+  background: var(--surface-hover);
+}
+.studio-toggle:focus-visible {
+  outline-offset: -2px;
+}
+.studio-content:not([hidden]) {
+  display: contents;
+}
+.tutor-page .studio-collapsed .tutor-studio-slot > .graph {
+  flex: 0 0 auto;
+  padding: 0;
+  border-radius: 12px;
+}
+.studio-collapsed .studio-toggle {
+  width: 100%;
+  margin: 0;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 11px;
+}
+.studio-collapsed .studio-toggle svg:last-child {
+  margin-left: auto;
+  transform: rotate(180deg);
+}
+@media (min-width: 761px) {
+  .studio-collapsed .studio-toggle {
+    flex-direction: column;
+    padding: 14px 0;
+    gap: 12px;
+  }
+  .studio-collapsed .studio-toggle span {
+    writing-mode: vertical-rl;
+    white-space: nowrap;
+  }
+  .studio-collapsed .studio-toggle svg:last-child {
+    margin: 0;
+  }
+}
+@media (max-width: 760px) {
+  .studio-toggle svg:last-child {
+    transform: rotate(-90deg);
+  }
+  .studio-collapsed .studio-toggle svg:last-child {
+    transform: rotate(90deg);
+  }
+}
+.visual-tabs {
+  gap: 6px;
+}
+.visual-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  min-height: 32px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--background);
+  color: var(--foreground-secondary);
+  font: 540 12.5px var(--ui);
+  max-width: 100%;
+}
+.visual-tab:hover {
+  color: var(--foreground);
+  border-color: var(--line);
+}
+.visual-tab[aria-selected='true'],
+.visual-tab[aria-pressed='true'] {
+  background: var(--primary-muted);
+  color: var(--accent-text);
+  border-color: var(--accent-text);
+  font-weight: 620;
+}
+.visual-tab svg {
+  width: 14px;
+  height: 14px;
+}
+.visual-tab span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 170px;
+}
+.visual-body {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  align-items: stretch;
+  gap: 6px;
+  min-width: 0;
+}
+.visual-body > * {
+  flex: 0 0 auto;
+}
+.visual-toolbar {
+  gap: 4px 10px;
+  min-height: 28px;
+}
+.visual-readout {
+  font-variant-numeric: tabular-nums;
+  font-size: 12.5px;
+}
+.visual-zoom {
+  gap: 2px;
+}
+.visual-zoom .icon {
+  width: 30px;
+  height: 30px;
+}
+.visual-zoom .icon svg {
+  width: 15px;
+  height: 15px;
+}
+.interactive-plot {
+  cursor: crosshair;
+  touch-action: none;
+}
+.plot-3d {
+  cursor: grab;
+  touch-action: none;
+  border: 1px solid var(--border);
+}
+.plot-3d:active {
+  cursor: grabbing;
+}
+.plot-frame {
+  fill: none;
+  stroke: var(--border);
+  stroke-width: 1;
+}
+.plot .tick-label {
+  font: 500 11.5px var(--ui);
+  fill: var(--foreground-secondary);
+  stroke: var(--background);
+  stroke-width: 3px;
+  paint-order: stroke;
+}
+.plot .axis-name {
+  font: 600 12px var(--ui);
+  fill: var(--foreground);
+}
+.plot .plot-curve {
+  fill: none;
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.plot .plot-point-filled {
+  fill: var(--accent-text);
+  stroke: var(--background);
+  stroke-width: 2;
+}
+.plot .plot-point-open {
+  fill: var(--background);
+  stroke: var(--accent-text);
+  stroke-width: 2.5;
+}
+.plot .point-label,
+.plot .asym-label {
+  font: 550 11.5px var(--ui);
+  fill: var(--foreground);
+  stroke: var(--background);
+  stroke-width: 3.5px;
+  paint-order: stroke;
+}
+.plot .asymptote line {
+  stroke: var(--clay-text);
+  stroke-width: 1.5;
+  stroke-dasharray: 5 4;
+  opacity: 0.85;
+}
+.plot .crosshair line {
+  stroke: var(--line);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+}
+.plot .crosshair-dot {
+  stroke: var(--background);
+  stroke-width: 2;
+}
+.chart-bar:hover,
+.chart-dot:hover {
+  opacity: 0.84;
+}
+.visual-body .legend {
+  margin: 4px 0 0;
+  gap: 16px;
+}
+.legend-item {
+  font: 540 13px var(--ui);
+}
+.surface-ramp {
+  display: inline-block;
+  width: 56px;
+  height: 8px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--moss-text), var(--wheat-text), var(--accent-text));
+}
+.visual-sliders {
+  display: grid;
+  gap: 8px;
+  margin-top: 4px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+.visual-slider {
+  display: grid;
+  gap: 2px;
+  font: 500 13px var(--ui);
+}
+.visual-slider output {
+  font-variant-numeric: tabular-nums;
+  color: var(--accent-text);
+}
+.visual-slider input[type='range'] {
+  height: 28px;
+}
+
+/* Pure SVG Mermaid flowchart */
+.mermaid-plot {
+  max-height: 400px;
+}
+.mermaid-node rect {
+  fill: var(--surface);
+  stroke: var(--moss-text);
+  stroke-width: 1.6;
+}
+.mermaid-node text {
+  font: 520 12.5px var(--ui);
+  fill: var(--foreground);
+  stroke: none;
+}
+.mermaid-edge {
+  fill: none;
+  stroke: var(--line);
+  stroke-width: 1.8;
+}
+.mermaid-arrow {
+  fill: var(--line);
+  stroke: none;
+}
+.mermaid-edge-label rect {
+  fill: var(--background);
+  stroke: var(--border);
+  stroke-width: 1;
+}
+.mermaid-edge-label text {
+  font: 500 11px var(--ui);
+  fill: var(--foreground-secondary);
+  stroke: none;
+}
+
+/* Fullscreen expanded Visual modal */
+dialog.visual-modal {
+  max-width: min(860px, calc(100vw - 28px));
+  width: 100%;
+  max-height: 92dvh;
+}
+dialog.visual-modal .plot {
+  max-height: 62dvh;
+}
+
+/* Reader layout with video stage & Graphs sidebar */
+.reader-grid {
+  margin-top: 22px;
+}
+.reader-main {
+  grid-area: 1/1;
+  min-width: 0;
+}
+.reader-main .player {
+  margin: 0 0 22px;
+}
+.reader-main .player:has(+ .playback-marks) {
+  margin-bottom: 6px;
+}
+.video-stage {
+  margin-bottom: 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 15px;
+  overflow: hidden;
+}
+.video-stage-bar {
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--border);
+  gap: 10px;
+}
+.video-stage-bar .caps {
+  gap: 7px;
+  font-size: 11px;
+}
+.video-stage-bar .caps svg {
+  width: 15px;
+  height: 15px;
+  color: var(--accent-text);
+}
+.video-frame {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  background: #141512;
+}
+.video-frame iframe,
+.video-frame video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  display: block;
+}
+.video-frame video {
+  object-fit: contain;
+  background: #141512;
+}
+.video-note {
+  padding: 8px 14px;
+  border-top: 1px solid var(--border);
+  font-size: 12.5px;
+}
+.video-status-bar {
+  margin: 0 0 10px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  gap: 10px;
+}
+
+/* Reader sidebar Graphs & visuals */
+.reader-visuals {
+  margin-top: 12px;
+}
+.reader-visuals-body {
+  display: grid;
+  gap: 10px;
+  padding-top: 12px;
+}
+.quick-plot {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+.quick-plot-head {
+  gap: 8px;
+}
+.quick-dim {
+  gap: 6px;
+}
+.quick-plot-input {
+  display: grid;
+  gap: 4px;
+}
+.quick-plot-input input {
+  font-family: var(--mono);
+  font-size: 13.5px;
+  min-height: 38px;
+  padding: 7px 10px;
+  background: var(--background);
+}
+.quick-tutor-btn {
+  width: 100%;
+  min-height: 38px;
+  font-size: 13px;
+}
+
+/* ImportSheet keepAudio option & API keys action */
+.keep-audio-option {
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  display: grid;
+  gap: 4px;
+}
+.keep-audio-option label {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  cursor: pointer;
+  font-weight: 560;
+}
+.keep-audio-option label:has(input:disabled) {
+  cursor: default;
+  color: var(--foreground-secondary);
+}
+.keep-audio-option input[type='checkbox'] {
+  margin: 2px 0 0;
+  padding: 0;
+  min-width: 17px;
+  width: 17px;
+  min-height: 17px;
+  height: 17px;
+  accent-color: var(--knob);
+}
+.keep-audio-option .fine {
+  display: block;
+  margin-top: 2px;
+  font-size: 12.5px;
+}
+.key-hint-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  padding: 4px 11px;
+}
+.key-hint-row .text-link {
+  min-height: 32px;
+}
+
+@media (max-width: 920px) {
+  .reader-side {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+}

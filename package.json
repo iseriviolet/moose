@@ -1,0 +1,29 @@
+{
+  "name": "moose",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "tsc --noEmit",
+    "build": "node build.mjs",
+    "tauri": "tauri",
+    "test": "node tools/check-prototype.mjs && node --test tests/*.test.mjs"
+  },
+  "dependencies": {
+    "@fontsource-variable/dm-sans": "5.2.8",
+    "@fontsource-variable/source-serif-4": "5.2.8",
+    "@tauri-apps/api": "2.13.0",
+    "katex": "0.19.1",
+    "lucide-react": "0.562.0",
+    "react": "19.2.4",
+    "react-dom": "19.2.4"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "2.13.1",
+    "@types/katex": "0.16.8",
+    "@types/react": "19.2.10",
+    "@types/react-dom": "19.2.3",
+    "esbuild": "0.27.3",
+    "typescript": "5.9.3"
+  },
+  "version": "0.5.0"
+}
