@@ -78,6 +78,8 @@ pub fn run() {
             tutor::tutor_ask,
             tutor::tutor_cancel,
             tutor::lecture_brief,
+            tutor::schedule_parse_photo,
+            tutor::whiteboard_to_visual,
             storage::library_read,
             storage::library_write,
             storage::library_previous,
@@ -86,8 +88,10 @@ pub fn run() {
             bridge::bridge_pair,
             bridge::bridge_disconnect,
             bridge::bridge_list,
+            bridge::bridge_clear,
             bridge::bridge_upload,
-            bridge::bridge_download
+            bridge::bridge_download,
+            bridge::bridge_apply_vault
         ])
         .run(tauri::generate_context!())
         .expect("error while building tauri application");

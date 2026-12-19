@@ -1,4 +1,5 @@
 use crate::storage::Result;
+use base64::{Engine, engine::general_purpose::STANDARD as B64};
 use reqwest::{
     Client, RequestBuilder,
     header::{AUTHORIZATION, HeaderValue},
@@ -6,23 +7,83 @@ use reqwest::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::time::Duration;
+use std::{collections::HashMap, time::Duration};
 use tauri::State;
 use zeroize::Zeroizing;
 
 type Secret = Zeroizing<String>;
-#[derive(Clone, Copy, Deserialize)]
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Provider {
     Deepgram,
     OpenRouter,
+    Google,
+    OpenAI,
+    Anthropic,
+    Groq,
 }
 use Provider::*;
-#[derive(Serialize)]
+
+impl Provider {
+    pub const ALL: [Provider; 6] = [Deepgram, OpenRouter, Google, OpenAI, Anthropic, Groq];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Deepgram => "deepgram",
+            OpenRouter => "openrouter",
+            Google => "google",
+            OpenAI => "openai",
+            Anthropic => "anthropic",
+            Groq => "groq",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name.trim().to_ascii_lowercase().as_str() {
+            "deepgram" => Some(Deepgram),
+            "openrouter" => Some(OpenRouter),
+            "google" => Some(Google),
+            "openai" => Some(OpenAI),
+            "anthropic" => Some(Anthropic),
+            "groq" => Some(Groq),
+            _ => None,
+        }
+    }
+
+    #[cfg(not(test))]
+    fn vault_key(self) -> &'static str {
+        match self {
+            Deepgram => "deepgram-v1",
+            OpenRouter => "openrouter-v1",
+            Google => "google-v1",
+            OpenAI => "openai-v1",
+            Anthropic => "anthropic-v1",
+            Groq => "groq-v1",
+        }
+    }
+
+    pub fn default_model(self) -> &'static str {
+        match self {
+            OpenRouter => "deepseek/deepseek-v4.1-flash-1214",
+            Google => "gemini-2.5-flash",
+            OpenAI => "gpt-4.1-mini",
+            Anthropic => "claude-sonnet-4-20250514",
+            Groq => "meta-llama/llama-4-scout-17b-16e-instruct",
+            Deepgram => "nova-3",
+        }
+    }
+}
+
+#[derive(Serialize, Debug, Clone, PartialEq, Eq)]
 pub struct KeyStatus {
-    deepgram: bool,
-    openrouter: bool,
-    persistent: bool,
+    pub deepgram: bool,
+    pub openrouter: bool,
+    pub google: bool,
+    pub openai: bool,
+    pub anthropic: bool,
+    pub groq: bool,
+    pub persistent: bool,
 }
 
 #[cfg_attr(
@@ -40,7 +101,7 @@ pub struct Keys {
         test,
         all(not(windows), not(target_os = "android"), not(target_os = "linux"))
     ))]
-    memory: std::sync::Mutex<[Option<Secret>; 2]>,
+    memory: std::sync::Mutex<[Option<Secret>; 6]>,
 }
 // Tests deliberately never open a real credential store.
 #[cfg(all(windows, not(test)))]
@@ -49,14 +110,7 @@ impl Keys {
         Ok(Self::default())
     }
     fn entry(p: Provider) -> Result<keyring::Entry> {
-        keyring::Entry::new(
-            "io.github.iseriviolet.moose",
-            match p {
-                Deepgram => "deepgram-v1",
-                OpenRouter => "openrouter-v1",
-            },
-        )
-        .map_err(|_| "vault")
+        keyring::Entry::new("io.github.iseriviolet.moose", p.vault_key()).map_err(|_| "vault")
     }
     pub fn get(&self, p: Provider) -> Result<Option<Secret>> {
         match Self::entry(p)?.get_password() {
@@ -83,17 +137,11 @@ impl Keys {
             file: crate::vault::FileVault::open(dir)?,
         })
     }
-    fn key_name(p: Provider) -> &'static str {
-        match p {
-            Deepgram => "deepgram-v1",
-            OpenRouter => "openrouter-v1",
-        }
-    }
     pub fn get(&self, p: Provider) -> Result<Option<Secret>> {
-        self.file.get(Self::key_name(p))
+        self.file.get(p.vault_key())
     }
     fn set(&self, p: Provider, key: Option<Secret>) -> Result<()> {
-        self.file.set(Self::key_name(p), key.as_deref().map(String::as_str))
+        self.file.set(p.vault_key(), key.as_deref().map(String::as_str))
     }
 }
 #[cfg(any(
@@ -112,18 +160,27 @@ impl Keys {
         Ok(())
     }
 }
+
+fn valid_key_format(key: &str) -> bool {
+    (8..=1024).contains(&key.len()) && key.bytes().all(|b| b.is_ascii_graphic())
+}
+
 impl Keys {
-    fn status(&self) -> Result<KeyStatus> {
+    pub fn status(&self) -> Result<KeyStatus> {
         Ok(KeyStatus {
             deepgram: self.get(Deepgram)?.is_some(),
             openrouter: self.get(OpenRouter)?.is_some(),
+            google: self.get(Google)?.is_some(),
+            openai: self.get(OpenAI)?.is_some(),
+            anthropic: self.get(Anthropic)?.is_some(),
+            groq: self.get(Groq)?.is_some(),
             persistent: cfg!(all(windows, not(test)))
                 || cfg!(all(any(target_os = "android", target_os = "linux"), not(test))),
         })
     }
     fn save(&self, p: Provider, key: String) -> Result<KeyStatus> {
         let key = Zeroizing::new(key);
-        if !(8..=1024).contains(&key.len()) || !key.bytes().all(|b| b.is_ascii_graphic()) {
+        if !valid_key_format(&key) {
             return Err("key_format");
         }
         self.set(p, Some(key))?;
@@ -131,6 +188,33 @@ impl Keys {
     }
     pub fn require(&self, p: Provider) -> Result<Secret> {
         self.get(p)?.ok_or("key_missing")
+    }
+    pub fn export_all(&self) -> Result<HashMap<String, String>> {
+        let mut out = HashMap::new();
+        for p in Provider::ALL {
+            if let Some(secret) = self.get(p)?
+                && !secret.trim().is_empty()
+            {
+                out.insert(p.as_str().to_owned(), (*secret).clone());
+            }
+        }
+        Ok(out)
+    }
+    pub fn import_all(&self, map: &HashMap<String, String>) -> Result<KeyStatus> {
+        let mut parsed = Vec::new();
+        for (name, value) in map {
+            let Some(provider) = Provider::from_name(name) else {
+                continue;
+            };
+            if !valid_key_format(value) {
+                return Err("key_format");
+            }
+            parsed.push((provider, Zeroizing::new(value.clone())));
+        }
+        for (provider, secret) in parsed {
+            self.set(provider, Some(secret))?;
+        }
+        self.status()
     }
 }
 
@@ -163,15 +247,44 @@ pub async fn provider_key_test(keys: State<'_, Keys>, provider: Provider) -> Res
 pub struct Api {
     deepgram: String,
     router: String,
+    google: String,
+    openai: String,
+    anthropic: String,
+    groq: String,
 }
 impl Default for Api {
     fn default() -> Self {
         Self {
             deepgram: "https://api.deepgram.com/v1".into(),
             router: "https://openrouter.ai/api/v1".into(),
+            google: "https://generativelanguage.googleapis.com/v1beta".into(),
+            openai: "https://api.openai.com/v1".into(),
+            anthropic: "https://api.anthropic.com/v1".into(),
+            groq: "https://api.groq.com/openai/v1".into(),
         }
     }
 }
+
+#[derive(Clone, Debug)]
+pub struct ChatMessage {
+    pub role: &'static str,
+    pub content: String,
+}
+impl ChatMessage {
+    pub fn system(content: impl Into<String>) -> Self {
+        Self {
+            role: "system",
+            content: content.into(),
+        }
+    }
+    pub fn user(content: impl Into<String>) -> Self {
+        Self {
+            role: "user",
+            content: content.into(),
+        }
+    }
+}
+
 fn client() -> Result<Client> {
     let builder = Client::builder()
         .redirect(Policy::none())
@@ -183,18 +296,37 @@ fn client() -> Result<Client> {
     let builder = builder.https_only(true);
     builder.build().map_err(|_| "network")
 }
-fn bearer_header(p: Provider, key: &str) -> Result<HeaderValue> {
-    let auth = Zeroizing::new(format!(
-        "{} {key}",
-        match p {
-            Deepgram => "Token",
-            OpenRouter => "Bearer",
-        }
-    ));
-    let mut header = HeaderValue::from_str(&auth).map_err(|_| "key_format")?;
+
+fn sensitive_header(value: &str) -> Result<HeaderValue> {
+    let mut header = HeaderValue::from_str(value).map_err(|_| "key_format")?;
     header.set_sensitive(true);
     Ok(header)
 }
+
+fn attach_auth(req: RequestBuilder, p: Provider, key: &str) -> Result<RequestBuilder> {
+    match p {
+        Deepgram => {
+            let auth = Zeroizing::new(format!("Token {key}"));
+            Ok(req.header(AUTHORIZATION, sensitive_header(&auth)?))
+        }
+        OpenRouter => {
+            let auth = Zeroizing::new(format!("Bearer {key}"));
+            Ok(req
+                .header(AUTHORIZATION, sensitive_header(&auth)?)
+                .header("HTTP-Referer", "https://github.com/iseriviolet/moose")
+                .header("X-Title", "moose"))
+        }
+        OpenAI | Groq => {
+            let auth = Zeroizing::new(format!("Bearer {key}"));
+            Ok(req.header(AUTHORIZATION, sensitive_header(&auth)?))
+        }
+        Anthropic => Ok(req
+            .header("x-api-key", sensitive_header(key)?)
+            .header("anthropic-version", "2023-06-01")),
+        Google => Ok(req.header("x-goog-api-key", sensitive_header(key)?)),
+    }
+}
+
 fn status_err(code: u16) -> Result<()> {
     match code {
         200..=299 => Ok(()),
@@ -206,13 +338,9 @@ fn status_err(code: u16) -> Result<()> {
         _ => Err("provider_request"),
     }
 }
-async fn send(req: RequestBuilder, p: Provider, key: &str) -> Result<Value> {
-    let header = bearer_header(p, key)?;
-    let mut res = req
-        .header(AUTHORIZATION, header)
-        .send()
-        .await
-        .map_err(|_| "network")?;
+
+async fn send_json(req: RequestBuilder, key: &str) -> Result<Value> {
+    let mut res = req.send().await.map_err(|_| "network")?;
     status_err(res.status().as_u16())?;
     let mut data = Zeroizing::new(Vec::new());
     while let Some(b) = res.chunk().await.map_err(|_| "network")? {
@@ -227,6 +355,34 @@ async fn send(req: RequestBuilder, p: Provider, key: &str) -> Result<Value> {
         return Err("provider_reply");
     }
     Ok(v)
+}
+
+async fn send(req: RequestBuilder, p: Provider, key: &str) -> Result<Value> {
+    let req = attach_auth(req, p, key)?;
+    send_json(req, key).await
+}
+
+fn validate_model<'a>(provider: Provider, model: Option<&'a str>, fallback: &'a str) -> Result<&'a str> {
+    let model = model
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(fallback);
+    if model.len() > 180 || !model.is_ascii() || model.chars().any(char::is_control) {
+        return Err("provider_request");
+    }
+    if matches!(provider, Google) {
+        let stripped = model.strip_prefix("models/").unwrap_or(model);
+        if stripped.is_empty()
+            || stripped.contains("..")
+            || !stripped
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+        {
+            return Err("provider_request");
+        }
+        return Ok(stripped);
+    }
+    Ok(model)
 }
 
 #[derive(Serialize, Deserialize, Clone, Default)]
@@ -338,6 +494,90 @@ fn extract_delta_reasoning(delta: &Value) -> Option<String> {
     None
 }
 
+fn parse_provider_reply(provider: Provider, v: &Value) -> Result<ChatReply> {
+    match provider {
+        OpenRouter | OpenAI | Groq => {
+            let message = &v["choices"][0]["message"];
+            let content = message["content"]
+                .as_str()
+                .map(str::trim)
+                .filter(|t| !t.is_empty() && t.len() < 100000)
+                .map(String::from)
+                .ok_or("provider_reply")?;
+            let reasoning = extract_api_reasoning(message);
+            Ok(ChatReply {
+                content,
+                reasoning,
+                cancelled: false,
+            })
+        }
+        Google => {
+            let parts = v["candidates"][0]["content"]["parts"]
+                .as_array()
+                .ok_or("provider_reply")?;
+            let mut content = String::new();
+            let mut reasoning = String::new();
+            for part in parts {
+                let Some(text) = part["text"].as_str() else {
+                    continue;
+                };
+                if part["thought"].as_bool() == Some(true) {
+                    if reasoning.len() + text.len() < 100000 {
+                        reasoning.push_str(text);
+                    }
+                } else if content.len() + text.len() < 100000 {
+                    content.push_str(text);
+                }
+            }
+            let content = content.trim().to_owned();
+            if content.is_empty() {
+                return Err("provider_reply");
+            }
+            let reasoning = (!reasoning.trim().is_empty()).then(|| reasoning.trim().to_owned());
+            Ok(ChatReply {
+                content,
+                reasoning,
+                cancelled: false,
+            })
+        }
+        Anthropic => {
+            let blocks = v["content"].as_array().ok_or("provider_reply")?;
+            let mut content = String::new();
+            let mut reasoning = String::new();
+            for block in blocks {
+                match block["type"].as_str() {
+                    Some("text") => {
+                        if let Some(t) = block["text"].as_str()
+                            && content.len() + t.len() < 100000
+                        {
+                            content.push_str(t);
+                        }
+                    }
+                    Some("thinking") => {
+                        if let Some(t) = block["thinking"].as_str()
+                            && reasoning.len() + t.len() < 100000
+                        {
+                            reasoning.push_str(t);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            let content = content.trim().to_owned();
+            if content.is_empty() {
+                return Err("provider_reply");
+            }
+            let reasoning = (!reasoning.trim().is_empty()).then(|| reasoning.trim().to_owned());
+            Ok(ChatReply {
+                content,
+                reasoning,
+                cancelled: false,
+            })
+        }
+        Deepgram => Err("provider_request"),
+    }
+}
+
 async fn race_cancel<T, F: std::future::Future<Output = T>>(
     cancel: Option<&mut tokio::sync::watch::Receiver<bool>>,
     fut: F,
@@ -363,6 +603,7 @@ async fn race_cancel<T, F: std::future::Future<Output = T>>(
 }
 
 fn apply_sse_line(
+    provider: Provider,
     trimmed: &str,
     key: &str,
     reasoning_buf: &mut String,
@@ -388,25 +629,198 @@ fn apply_sse_line(
     if v.get("error").is_some_and(|e| !e.is_null()) {
         return Err("provider_reply");
     }
-    let choice = &v["choices"][0];
-    let delta = if choice["delta"].is_object() {
-        &choice["delta"]
-    } else {
-        &choice["message"]
+    match provider {
+        OpenRouter | OpenAI | Groq => {
+            let choice = &v["choices"][0];
+            let delta = if choice["delta"].is_object() {
+                &choice["delta"]
+            } else {
+                &choice["message"]
+            };
+            if let Some(piece) = extract_delta_reasoning(delta)
+                && reasoning_buf.len() + piece.len() < 100000
+            {
+                reasoning_buf.push_str(&piece);
+                on_delta(StreamDelta::Reasoning(piece));
+            }
+            if let Some(piece) = delta["content"].as_str()
+                && !piece.is_empty()
+                && content_buf.len() + piece.len() < 100000
+            {
+                content_buf.push_str(piece);
+                on_delta(StreamDelta::Content(piece.to_owned()));
+            }
+            Ok(false)
+        }
+        Google => {
+            if let Some(parts) = v["candidates"][0]["content"]["parts"].as_array() {
+                for part in parts {
+                    let Some(piece) = part["text"].as_str() else {
+                        continue;
+                    };
+                    if piece.is_empty() {
+                        continue;
+                    }
+                    if part["thought"].as_bool() == Some(true) {
+                        if reasoning_buf.len() + piece.len() < 100000 {
+                            reasoning_buf.push_str(piece);
+                            on_delta(StreamDelta::Reasoning(piece.to_owned()));
+                        }
+                    } else if content_buf.len() + piece.len() < 100000 {
+                        content_buf.push_str(piece);
+                        on_delta(StreamDelta::Content(piece.to_owned()));
+                    }
+                }
+            }
+            Ok(false)
+        }
+        Anthropic => {
+            match v["type"].as_str() {
+                Some("error") => return Err("provider_reply"),
+                Some("message_stop") => return Ok(true),
+                Some("content_block_delta") => {
+                    let delta = &v["delta"];
+                    match delta["type"].as_str() {
+                        Some("text_delta") => {
+                            if let Some(piece) = delta["text"].as_str()
+                                && !piece.is_empty()
+                                && content_buf.len() + piece.len() < 100000
+                            {
+                                content_buf.push_str(piece);
+                                on_delta(StreamDelta::Content(piece.to_owned()));
+                            }
+                        }
+                        Some("thinking_delta") => {
+                            if let Some(piece) = delta["thinking"].as_str()
+                                && !piece.is_empty()
+                                && reasoning_buf.len() + piece.len() < 100000
+                            {
+                                reasoning_buf.push_str(piece);
+                                on_delta(StreamDelta::Reasoning(piece.to_owned()));
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                _ => {}
+            }
+            Ok(false)
+        }
+        Deepgram => Err("provider_request"),
+    }
+}
+
+fn split_system_and_turns(messages: &[ChatMessage]) -> (String, Vec<(&'static str, &str)>) {
+    let mut system_parts = Vec::new();
+    let mut turns = Vec::new();
+    for m in messages {
+        if m.role == "system" {
+            if !m.content.trim().is_empty() {
+                system_parts.push(m.content.as_str());
+            }
+        } else {
+            let role = if m.role == "assistant" {
+                "assistant"
+            } else {
+                "user"
+            };
+            turns.push((role, m.content.as_str()));
+        }
+    }
+    (system_parts.join("\n\n"), turns)
+}
+
+fn build_chat_body(
+    provider: Provider,
+    model: &str,
+    messages: &[ChatMessage],
+    max_tokens: Option<u32>,
+    stream: bool,
+) -> Result<Value> {
+    match provider {
+        OpenRouter | OpenAI | Groq => {
+            let msgs: Vec<Value> = messages
+                .iter()
+                .map(|m| json!({"role": m.role, "content": m.content}))
+                .collect();
+            let mut body = json!({
+                "model": model,
+                "messages": msgs,
+            });
+            if stream {
+                body["stream"] = json!(true);
+            }
+            if let Some(limit) = max_tokens {
+                if matches!(provider, OpenAI) {
+                    body["max_completion_tokens"] = json!(limit);
+                } else {
+                    body["max_tokens"] = json!(limit);
+                }
+            }
+            Ok(body)
+        }
+        Google => {
+            let (sys, turns) = split_system_and_turns(messages);
+            let contents: Vec<Value> = turns
+                .into_iter()
+                .map(|(role, text)| {
+                    json!({
+                        "role": if role == "assistant" { "model" } else { "user" },
+                        "parts": [{"text": text}],
+                    })
+                })
+                .collect();
+            let mut body = json!({"contents": contents});
+            if !sys.is_empty() {
+                body["systemInstruction"] = json!({"parts": [{"text": sys}]});
+            }
+            if let Some(limit) = max_tokens {
+                body["generationConfig"] = json!({"maxOutputTokens": limit});
+            }
+            Ok(body)
+        }
+        Anthropic => {
+            let (sys, turns) = split_system_and_turns(messages);
+            let msgs: Vec<Value> = turns
+                .into_iter()
+                .map(|(role, text)| json!({"role": role, "content": text}))
+                .collect();
+            let mut body = json!({
+                "model": model,
+                "max_tokens": max_tokens.unwrap_or(4096),
+                "messages": msgs,
+            });
+            if !sys.is_empty() {
+                body["system"] = json!(sys);
+            }
+            if stream {
+                body["stream"] = json!(true);
+            }
+            Ok(body)
+        }
+        Deepgram => Err("provider_request"),
+    }
+}
+
+fn validate_vision_image(image_base64: &str, mime_type: &str) -> Result<(String, &'static str)> {
+    let mime = match mime_type.trim().to_ascii_lowercase().as_str() {
+        "image/png" => "image/png",
+        "image/jpeg" => "image/jpeg",
+        "image/webp" => "image/webp",
+        _ => return Err("provider_request"),
     };
-    if let Some(piece) = extract_delta_reasoning(delta) {
-        if reasoning_buf.len() + piece.len() < 100000 {
-            reasoning_buf.push_str(&piece);
-            on_delta(StreamDelta::Reasoning(piece));
-        }
+    let cleaned: String = image_base64
+        .chars()
+        .filter(|c| !c.is_ascii_whitespace())
+        .collect();
+    if cleaned.is_empty() || cleaned.len() > 11_200_000 {
+        return Err("provider_request");
     }
-    if let Some(piece) = delta["content"].as_str() {
-        if !piece.is_empty() && content_buf.len() + piece.len() < 100000 {
-            content_buf.push_str(piece);
-            on_delta(StreamDelta::Content(piece.to_owned()));
-        }
+    let decoded = B64.decode(&cleaned).map_err(|_| "provider_request")?;
+    if decoded.is_empty() || decoded.len() > 8 * 1024 * 1024 {
+        return Err("provider_request");
     }
-    Ok(false)
+    Ok((cleaned, mime))
 }
 
 impl Api {
@@ -416,15 +830,53 @@ impl Api {
         let url = format!("http://{addr}");
         Self {
             deepgram: url.clone(),
-            router: url,
+            router: url.clone(),
+            google: url.clone(),
+            openai: url.clone(),
+            anthropic: url.clone(),
+            groq: url,
         }
     }
-    async fn check(&self, p: Provider, key: &str) -> Result<()> {
-        let url = match p {
-            Deepgram => format!("{}/auth/token", self.deepgram),
-            OpenRouter => format!("{}/key", self.router),
+
+    fn chat_url(&self, provider: Provider, model: &str, stream: bool) -> Result<String> {
+        match provider {
+            OpenRouter => Ok(format!("{}/chat/completions", self.router)),
+            OpenAI => Ok(format!("{}/chat/completions", self.openai)),
+            Groq => Ok(format!("{}/chat/completions", self.groq)),
+            Anthropic => Ok(format!("{}/messages", self.anthropic)),
+            Google => Ok(if stream {
+                format!(
+                    "{}/models/{model}:streamGenerateContent?alt=sse",
+                    self.google
+                )
+            } else {
+                format!("{}/models/{model}:generateContent", self.google)
+            }),
+            Deepgram => Err("provider_request"),
+        }
+    }
+
+    pub async fn check(&self, p: Provider, key: &str) -> Result<()> {
+        let result = match p {
+            Google => {
+                let req = client()?
+                    .get(format!("{}/models", self.google))
+                    .query(&[("key", key)])
+                    .timeout(Duration::from_secs(20));
+                send_json(req, key).await?
+            }
+            _ => {
+                let url = match p {
+                    Deepgram => format!("{}/projects", self.deepgram),
+                    OpenRouter => format!("{}/auth/key", self.router),
+                    OpenAI => format!("{}/models", self.openai),
+                    Anthropic => format!("{}/models", self.anthropic),
+                    Groq => format!("{}/models", self.groq),
+                    Google => unreachable!(),
+                };
+                send(client()?.get(url).timeout(Duration::from_secs(20)), p, key).await?
+            }
         };
-        let result = send(client()?.get(url).timeout(Duration::from_secs(20)), p, key).await?;
         if result.as_object().is_none_or(|o| o.is_empty())
             || (matches!(p, OpenRouter) && !result["data"].is_object())
         {
@@ -432,6 +884,7 @@ impl Api {
         }
         Ok(())
     }
+
     pub async fn listen(&self, key: &str, audio: Vec<u8>, cfg: &Speech) -> Result<Value> {
         cfg.validate()?;
         let mut req = client()?
@@ -457,65 +910,42 @@ impl Api {
         }
         send(req.body(audio), Deepgram, key).await
     }
-    pub async fn chat(
+
+    pub async fn chat_provider(
         &self,
+        provider: Provider,
         key: &str,
         model: Option<&str>,
-        system: &str,
-        body: Value,
-    ) -> Result<String> {
-        Ok(self.chat_with_reasoning(key, model, system, body).await?.content)
-    }
-    pub async fn chat_with_reasoning(
-        &self,
-        key: &str,
-        model: Option<&str>,
-        system: &str,
-        body: Value,
+        messages: &[ChatMessage],
+        max_tokens: Option<u32>,
     ) -> Result<ChatReply> {
-        let model = model
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .unwrap_or("openrouter/free");
-        if model.len() > 180 || !model.is_ascii() || model.chars().any(char::is_control) {
+        if matches!(provider, Deepgram) {
             return Err("provider_request");
         }
-        let request=client()?.post(format!("{}/chat/completions",self.router)).header("HTTP-Referer","https://github.com/iseriviolet/moose")
-   .header("X-Title","moose").json(&json!({"model":model,"messages":[{"role":"system","content":system},{"role":"user","content":body.to_string()}]}));
-        let v = send(request, OpenRouter, key).await?;
-        let message = &v["choices"][0]["message"];
-        let content = message["content"]
-            .as_str()
-            .map(str::trim)
-            .filter(|t| !t.is_empty() && t.len() < 100000)
-            .map(String::from)
-            .ok_or("provider_reply")?;
-        let reasoning = extract_api_reasoning(message);
-        Ok(ChatReply {
-            content,
-            reasoning,
-            cancelled: false,
-        })
+        let model = validate_model(provider, model, provider.default_model())?;
+        let url = self.chat_url(provider, model, false)?;
+        let body = build_chat_body(provider, model, messages, max_tokens, false)?;
+        let req = client()?.post(url).json(&body);
+        let v = send(req, provider, key).await?;
+        parse_provider_reply(provider, &v)
     }
-    pub async fn chat_stream<F>(
+
+    pub async fn chat_stream_provider<F>(
         &self,
+        provider: Provider,
         key: &str,
         model: Option<&str>,
-        system: &str,
-        body: Value,
+        messages: &[ChatMessage],
         mut cancel: Option<&mut tokio::sync::watch::Receiver<bool>>,
         mut on_delta: F,
     ) -> Result<ChatReply>
     where
         F: FnMut(StreamDelta),
     {
-        let model = model
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .unwrap_or("openrouter/free");
-        if model.len() > 180 || !model.is_ascii() || model.chars().any(char::is_control) {
+        if matches!(provider, Deepgram) {
             return Err("provider_request");
         }
+        let model = validate_model(provider, model, provider.default_model())?;
         if cancel.as_deref().is_some_and(|rx| *rx.borrow()) {
             return Ok(ChatReply {
                 content: String::new(),
@@ -523,21 +953,16 @@ impl Api {
                 cancelled: true,
             });
         }
-        let header = bearer_header(OpenRouter, key)?;
-        let req = client()?
-            .post(format!("{}/chat/completions", self.router))
-            .header("HTTP-Referer", "https://github.com/iseriviolet/moose")
-            .header("X-Title", "moose")
-            .header("Accept", "text/event-stream, application/json")
-            .header(AUTHORIZATION, header)
-            .json(&json!({
-                "model": model,
-                "stream": true,
-                "messages": [
-                    {"role": "system", "content": system},
-                    {"role": "user", "content": body.to_string()}
-                ]
-            }));
+        let url = self.chat_url(provider, model, true)?;
+        let body = build_chat_body(provider, model, messages, None, true)?;
+        let req = attach_auth(
+            client()?
+                .post(url)
+                .header("Accept", "text/event-stream, application/json")
+                .json(&body),
+            provider,
+            key,
+        )?;
         let mut res = match race_cancel(cancel.as_deref_mut(), req.send()).await {
             Some(sent) => sent.map_err(|_| "network")?,
             None => {
@@ -582,23 +1007,12 @@ impl Api {
             {
                 return Err("provider_reply");
             }
-            let message = &v["choices"][0]["message"];
-            let content = message["content"]
-                .as_str()
-                .map(str::trim)
-                .filter(|t| !t.is_empty() && t.len() < 100000)
-                .map(String::from)
-                .ok_or("provider_reply")?;
-            let reasoning = extract_api_reasoning(message);
-            if let Some(r) = &reasoning {
+            let reply = parse_provider_reply(provider, &v)?;
+            if let Some(r) = &reply.reasoning {
                 on_delta(StreamDelta::Reasoning(r.clone()));
             }
-            on_delta(StreamDelta::Content(content.clone()));
-            return Ok(ChatReply {
-                content,
-                reasoning,
-                cancelled: false,
-            });
+            on_delta(StreamDelta::Content(reply.content.clone()));
+            return Ok(reply);
         }
 
         let mut total_bytes = 0usize;
@@ -630,6 +1044,7 @@ impl Api {
                 }
                 let line = String::from_utf8_lossy(&line_bytes);
                 if apply_sse_line(
+                    provider,
                     line.trim_end(),
                     key,
                     &mut reasoning_buf,
@@ -645,6 +1060,7 @@ impl Api {
         if !cancelled && !raw_buf.is_empty() {
             let line = String::from_utf8_lossy(&raw_buf);
             let _ = apply_sse_line(
+                provider,
                 line.trim(),
                 key,
                 &mut reasoning_buf,
@@ -662,6 +1078,120 @@ impl Api {
                 .then(|| reasoning_buf.trim().to_owned()),
             cancelled,
         })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub async fn chat_vision(
+        &self,
+        provider: Provider,
+        key: &str,
+        model: Option<&str>,
+        system_prompt: &str,
+        user_text: &str,
+        image_base64: &str,
+        mime_type: &str,
+    ) -> Result<ChatReply> {
+        if matches!(provider, Deepgram) {
+            return Err("provider_request");
+        }
+        let model = validate_model(provider, model, provider.default_model())?;
+        let (clean_b64, mime) = validate_vision_image(image_base64, mime_type)?;
+        let url = self.chat_url(provider, model, false)?;
+        let body = match provider {
+            OpenRouter | OpenAI | Groq => {
+                let data_uri = format!("data:{mime};base64,{clean_b64}");
+                json!({
+                    "model": model,
+                    "messages": [
+                        {"role": "system", "content": system_prompt},
+                        {"role": "user", "content": [
+                            {"type": "text", "text": user_text},
+                            {"type": "image_url", "image_url": {"url": data_uri}}
+                        ]}
+                    ]
+                })
+            }
+            Google => {
+                let mut obj = json!({
+                    "contents": [{
+                        "role": "user",
+                        "parts": [
+                            {"text": user_text},
+                            {"inline_data": {"mime_type": mime, "data": clean_b64}}
+                        ]
+                    }]
+                });
+                if !system_prompt.trim().is_empty() {
+                    obj["systemInstruction"] = json!({"parts": [{"text": system_prompt}]});
+                }
+                obj
+            }
+            Anthropic => {
+                let mut obj = json!({
+                    "model": model,
+                    "max_tokens": 4096,
+                    "messages": [{
+                        "role": "user",
+                        "content": [
+                            {"type": "image", "source": {"type": "base64", "media_type": mime, "data": clean_b64}},
+                            {"type": "text", "text": user_text}
+                        ]
+                    }]
+                });
+                if !system_prompt.trim().is_empty() {
+                    obj["system"] = json!(system_prompt);
+                }
+                obj
+            }
+            Deepgram => return Err("provider_request"),
+        };
+        let req = client()?.post(url).json(&body);
+        let v = send(req, provider, key).await?;
+        parse_provider_reply(provider, &v)
+    }
+
+    #[cfg(test)]
+    pub async fn chat(
+        &self,
+        key: &str,
+        model: Option<&str>,
+        system: &str,
+        body: Value,
+    ) -> Result<String> {
+        Ok(self.chat_with_reasoning(key, model, system, body).await?.content)
+    }
+
+    #[cfg(test)]
+    pub async fn chat_with_reasoning(
+        &self,
+        key: &str,
+        model: Option<&str>,
+        system: &str,
+        body: Value,
+    ) -> Result<ChatReply> {
+        let model = validate_model(OpenRouter, model, "openrouter/free")?;
+        let msgs = [ChatMessage::system(system), ChatMessage::user(body.to_string())];
+        self.chat_provider(OpenRouter, key, Some(model), &msgs, None)
+            .await
+    }
+
+    #[cfg(test)]
+    pub async fn chat_stream<F>(
+        &self,
+        key: &str,
+        model: Option<&str>,
+        system: &str,
+        body: Value,
+        cancel: Option<&mut tokio::sync::watch::Receiver<bool>>,
+        on_delta: F,
+    ) -> Result<ChatReply>
+    where
+        F: FnMut(StreamDelta),
+    {
+        let model = validate_model(OpenRouter, model, "openrouter/free")?;
+        let msgs = [ChatMessage::system(system), ChatMessage::user(body.to_string())];
+        self.chat_stream_provider(OpenRouter, key, Some(model), &msgs, cancel, on_delta)
+            .await
     }
 }
 
@@ -768,9 +1298,10 @@ pub fn stitch(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::mock::{reply, run};
+    use crate::mock::{reply, reply_raw, run};
+
     #[test]
-    fn isolated_status_clear_and_invalid_input() {
+    fn isolated_status_clear_export_import_and_invalid_input() {
         let keys = Keys::default();
         assert!(matches!(keys.require(Deepgram), Err("key_missing")));
         assert!(matches!(
@@ -780,32 +1311,74 @@ mod tests {
         let status = keys.save(Deepgram, "fixture-one".into()).unwrap();
         assert_eq!(
             serde_json::to_value(status).unwrap(),
-            json!({"deepgram":true,"openrouter":false,"persistent":false})
+            json!({
+                "deepgram": true,
+                "openrouter": false,
+                "google": false,
+                "openai": false,
+                "anthropic": false,
+                "groq": false,
+                "persistent": false
+            })
         );
         keys.save(OpenRouter, "fixture-two".into()).unwrap();
+        keys.save(Google, "fixture-google".into()).unwrap();
+        keys.save(OpenAI, "fixture-openai".into()).unwrap();
+        keys.save(Anthropic, "fixture-anthropic".into()).unwrap();
+        keys.save(Groq, "fixture-groq".into()).unwrap();
         keys.set(Deepgram, None).unwrap();
         keys.set(Deepgram, None).unwrap();
         assert!(!keys.status().unwrap().deepgram);
         assert_eq!(keys.require(OpenRouter).unwrap().as_str(), "fixture-two");
+
+        let exported = keys.export_all().unwrap();
+        assert_eq!(exported.len(), 5);
+        assert!(!exported.contains_key("deepgram"));
+        assert_eq!(exported.get("google").map(String::as_str), Some("fixture-google"));
+
+        let fresh = Keys::default();
+        let imported_status = fresh.import_all(&exported).unwrap();
+        assert!(!imported_status.deepgram);
+        assert!(imported_status.openrouter);
+        assert!(imported_status.google);
+        assert!(imported_status.openai);
+        assert!(imported_status.anthropic);
+        assert!(imported_status.groq);
+        assert_eq!(fresh.require(Anthropic).unwrap().as_str(), "fixture-anthropic");
+
+        let mut bad = HashMap::new();
+        bad.insert("openai".into(), "short".into());
+        assert_eq!(fresh.import_all(&bad), Err("key_format"));
     }
+
     #[test]
     fn auth_paths_headers_error_mapping_and_redaction() {
         run(async {
-            for (p, path, auth) in [
-                (Deepgram, "/auth/token", "token"),
-                (OpenRouter, "/key", "bearer"),
+            for (p, path, header_fragment) in [
+                (Deepgram, "/projects", "authorization: token dummy-value"),
+                (OpenRouter, "/auth/key", "authorization: bearer dummy-value"),
+                (OpenAI, "/models", "authorization: bearer dummy-value"),
+                (Groq, "/models", "authorization: bearer dummy-value"),
+                (Anthropic, "/models", "x-api-key: dummy-value"),
             ] {
                 let (client, request) = reply(200, json!({"data":{"valid":true}}));
                 client.check(p, "dummy-value").await.unwrap();
                 let (headers, body) = request.join().unwrap();
                 assert!(headers.starts_with(&format!("GET {path} HTTP/")));
-                assert!(
-                    headers
-                        .to_lowercase()
-                        .contains(&format!("authorization: {auth} dummy-value"))
-                );
+                assert!(headers.to_lowercase().contains(header_fragment));
+                if matches!(p, Anthropic) {
+                    assert!(headers.to_lowercase().contains("anthropic-version: 2023-06-01"));
+                }
                 assert!(body.is_empty());
             }
+
+            // Google uses ?key=... query param on /models
+            let (client, request) = reply(200, json!({"models":[]}));
+            client.check(Google, "dummy-value").await.unwrap();
+            let (headers, body) = request.join().unwrap();
+            assert!(headers.starts_with("GET /models?key=dummy-value HTTP/"));
+            assert!(body.is_empty());
+
             for (status, error) in [
                 (401, "key_invalid"),
                 (403, "key_permission"),
@@ -821,6 +1394,148 @@ mod tests {
             }
         })
     }
+
+    #[test]
+    fn multi_provider_chat_stream_and_vision() {
+        run(async {
+            let msgs = [ChatMessage::system("Be concise."), ChatMessage::user("Hi")];
+
+            // Google non-streaming
+            let (client, req) = reply(
+                200,
+                json!({"candidates":[{"content":{"parts":[{"text":"Thinking...","thought":true},{"text":"Hello from Gemini"}]}}]}),
+            );
+            let out = client
+                .chat_provider(Google, "goog-key", Some("gemini-2.5-flash"), &msgs, Some(256))
+                .await
+                .unwrap();
+            let (h, b) = req.join().unwrap();
+            assert!(h.starts_with("POST /models/gemini-2.5-flash:generateContent HTTP/"));
+            assert!(h.to_lowercase().contains("x-goog-api-key: goog-key"));
+            let sent: Value = serde_json::from_slice(&b).unwrap();
+            assert_eq!(sent["systemInstruction"]["parts"][0]["text"], "Be concise.");
+            assert_eq!(sent["generationConfig"]["maxOutputTokens"], 256);
+            assert_eq!(out.content, "Hello from Gemini");
+            assert_eq!(out.reasoning.as_deref(), Some("Thinking..."));
+
+            // Google SSE streaming
+            let google_sse = vec![
+                "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"Step 1\",\"thought\":true}]}}]}\n\n".into(),
+                "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"Ans \"}]}}]}\n\n".into(),
+                "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"ok\"}]}}]}\n\n".into(),
+            ];
+            let (client, req) = reply_raw(200, "text/event-stream", google_sse);
+            let mut g_events = Vec::new();
+            let out = client
+                .chat_stream_provider(Google, "goog-key", None, &msgs, None, |d| match d {
+                    StreamDelta::Reasoning(r) => g_events.push(("r", r)),
+                    StreamDelta::Content(c) => g_events.push(("c", c)),
+                })
+                .await
+                .unwrap();
+            let (h, _) = req.join().unwrap();
+            assert!(h.starts_with("POST /models/gemini-2.5-flash:streamGenerateContent?alt=sse HTTP/"));
+            assert_eq!(out.content, "Ans ok");
+            assert_eq!(out.reasoning.as_deref(), Some("Step 1"));
+            assert_eq!(g_events.len(), 3);
+
+            // Anthropic non-streaming
+            let (client, req) = reply(
+                200,
+                json!({"content":[{"type":"thinking","thinking":"Plan"},{"type":"text","text":"Hello Claude"}]}),
+            );
+            let out = client
+                .chat_provider(Anthropic, "ant-key", None, &msgs, Some(512))
+                .await
+                .unwrap();
+            let (h, b) = req.join().unwrap();
+            assert!(h.starts_with("POST /messages HTTP/"));
+            assert!(h.to_lowercase().contains("x-api-key: ant-key"));
+            assert!(h.to_lowercase().contains("anthropic-version: 2023-06-01"));
+            let sent: Value = serde_json::from_slice(&b).unwrap();
+            assert_eq!(sent["max_tokens"], 512);
+            assert_eq!(sent["system"], "Be concise.");
+            assert_eq!(out.content, "Hello Claude");
+            assert_eq!(out.reasoning.as_deref(), Some("Plan"));
+
+            // Anthropic SSE streaming
+            let ant_sse = vec![
+                "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"Think\"}}\n\n".into(),
+                "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"Hi \"}}\n\n".into(),
+                "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"there\"}}\n\n".into(),
+                "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n".into(),
+            ];
+            let (client, req) = reply_raw(200, "text/event-stream", ant_sse);
+            let mut a_events = Vec::new();
+            let out = client
+                .chat_stream_provider(Anthropic, "ant-key", None, &msgs, None, |d| match d {
+                    StreamDelta::Reasoning(r) => a_events.push(("r", r)),
+                    StreamDelta::Content(c) => a_events.push(("c", c)),
+                })
+                .await
+                .unwrap();
+            req.join().unwrap();
+            assert_eq!(out.content, "Hi there");
+            assert_eq!(out.reasoning.as_deref(), Some("Think"));
+            assert_eq!(a_events.len(), 3);
+
+            // Vision across OpenRouter, Google, and Anthropic + validation
+            let tiny_png = B64.encode([137u8, 80, 78, 71, 13, 10, 26, 10]);
+            let (client, req) = reply(200, json!({"choices":[{"message":{"content":"Saw graph"}}]}));
+            let out = client
+                .chat_vision(OpenRouter, "or-key", None, "sys", "describe", &tiny_png, "image/png")
+                .await
+                .unwrap();
+            let (_, b) = req.join().unwrap();
+            let sent: Value = serde_json::from_slice(&b).unwrap();
+            assert_eq!(
+                sent["messages"][1]["content"][1]["image_url"]["url"],
+                format!("data:image/png;base64,{tiny_png}")
+            );
+            assert_eq!(out.content, "Saw graph");
+
+            let (client, req) = reply(
+                200,
+                json!({"candidates":[{"content":{"parts":[{"text":"Gemini saw it"}]}}]}),
+            );
+            let out = client
+                .chat_vision(Google, "g-key", None, "sys", "describe", &tiny_png, "image/webp")
+                .await
+                .unwrap();
+            let (_, b) = req.join().unwrap();
+            let sent: Value = serde_json::from_slice(&b).unwrap();
+            assert_eq!(sent["contents"][0]["parts"][1]["inline_data"]["mime_type"], "image/webp");
+            assert_eq!(out.content, "Gemini saw it");
+
+            let (client, req) = reply(200, json!({"content":[{"type":"text","text":"Claude saw it"}]}));
+            let out = client
+                .chat_vision(Anthropic, "a-key", None, "sys", "describe", &tiny_png, "image/jpeg")
+                .await
+                .unwrap();
+            let (_, b) = req.join().unwrap();
+            let sent: Value = serde_json::from_slice(&b).unwrap();
+            assert_eq!(sent["messages"][0]["content"][0]["source"]["media_type"], "image/jpeg");
+            assert_eq!(out.content, "Claude saw it");
+
+            // Invalid mime type or oversized image rejected
+            assert_eq!(
+                Api::default()
+                    .chat_vision(OpenRouter, "k", None, "s", "u", &tiny_png, "image/gif")
+                    .await
+                    .err(),
+                Some("provider_request")
+            );
+            let oversized = B64.encode(vec![0u8; 8 * 1024 * 1024 + 1]);
+            assert_eq!(
+                Api::default()
+                    .chat_vision(OpenRouter, "k", None, "s", "u", &oversized, "image/png")
+                    .await
+                    .err(),
+                Some("provider_request")
+            );
+        })
+    }
+
     #[test]
     fn locale_override_and_glossary_are_encoded() {
         run(async {
@@ -848,6 +1563,7 @@ mod tests {
             );
         })
     }
+
     #[test]
     fn chat_with_reasoning_extracts_all_reasoning_shapes() {
         run(async {
@@ -877,6 +1593,7 @@ mod tests {
             }
         })
     }
+
     #[test]
     fn chat_stream_parses_sse_deltas_json_fallback_and_cancel() {
         run(async {
@@ -888,7 +1605,7 @@ mod tests {
                 "data: {\"choices\":[{\"delta\":{\"content\":\"Olá \"}}]}\n".into(),
                 "data: {\"choices\":[{\"delta\":{\"content\":\"mundo!\"}}]}\n\ndata: [DONE]\n\n".into(),
             ];
-            let (client, req) = crate::mock::reply_raw(200, "text/event-stream", sse_chunks);
+            let (client, req) = reply_raw(200, "text/event-stream", sse_chunks);
             let mut events = Vec::new();
             let out = client
                 .chat_stream("dummy-value", None, "sys", json!({"q":"oi"}), None, |d| match d {
@@ -946,7 +1663,7 @@ mod tests {
                 "data: {\"choices\":[{\"delta\":{\"content\":\" Part 3\"}}]}\n\n".into(),
                 "data: [DONE]\n\n".into(),
             ];
-            let (client, req) = crate::mock::reply_raw(200, "text/event-stream", slow_chunks);
+            let (client, req) = reply_raw(200, "text/event-stream", slow_chunks);
             let (tx, mut rx) = tokio::sync::watch::channel(false);
             let out = client
                 .chat_stream(

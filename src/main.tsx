@@ -4,14 +4,12 @@ import {
   CalendarDays,
   LibraryBig,
   MessagesSquare,
-  Moon,
   Plus,
   PanelLeftClose,
   PanelLeftOpen,
   Search,
   Settings as Cog,
-  Sun,
-  Sunrise,
+  X,
 } from 'lucide-react'
 import { useWorkspace } from './useWorkspace'
 import { dateText, day, lesson, type Library } from './model'
@@ -37,14 +35,108 @@ import { Reader } from './Reader'
 import { Tutor } from './Tutor'
 import { Settings } from './Settings'
 import { ImportSheet } from './ImportSheet'
-import { Frond, Mark } from './woodcut'
+import { Frond, Mark, TodayMark } from './woodcut'
 
 const links = [
-  ['today', 'Today', Sunrise],
+  ['today', 'Today', TodayMark],
   ['timetable', 'Timetable', CalendarDays],
   ['library', 'Library', LibraryBig],
   ['tutor', 'Tutor', MessagesSquare],
 ] as const
+
+const SHORTCUT_GROUPS = [
+  {
+    title: 'Navigation',
+    items: [
+      { label: 'Today', keys: ['Alt', '1'] },
+      { label: 'Timetable', keys: ['Alt', '2'] },
+      { label: 'Library', keys: ['Alt', '3'] },
+      { label: 'Tutor', keys: ['Alt', '4'] },
+      { label: 'Search lectures', keys: ['Ctrl', 'K'] },
+      { label: 'Open settings', keys: ['Ctrl', ','] },
+      { label: 'Keyboard shortcuts', keys: ['Ctrl', '/'] },
+    ],
+  },
+  {
+    title: 'Recording & playback markers',
+    items: [
+      { label: 'Confused — review later', keys: ['?'] },
+      { label: 'Exam hint', keys: ['!'] },
+      { label: 'Key concept', keys: ['*'] },
+    ],
+  },
+  {
+    title: 'Transcript editing',
+    items: [
+      { label: 'Save edited line', keys: ['Ctrl', 'Enter'] },
+      { label: 'Cancel editing', keys: ['Esc'] },
+    ],
+  },
+  {
+    title: 'Tutor',
+    items: [
+      { label: 'Send message', keys: ['Enter'] },
+      { label: 'New line', keys: ['Shift', 'Enter'] },
+    ],
+  },
+] as const
+
+function isEditableTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false
+  const tag = target.tagName
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable
+}
+
+function ShortcutsSheet({ onClose }: { onClose: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null)
+  useEffect(() => {
+    const node = ref.current!
+    const previous = document.activeElement as HTMLElement | null
+    node.showModal()
+    return () => {
+      node.close()
+      previous?.focus({ preventScroll: true })
+    }
+  }, [])
+  return (
+    <dialog
+      ref={ref}
+      aria-labelledby="shortcuts-title"
+      onCancel={(e) => {
+        e.preventDefault()
+        onClose()
+      }}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose()
+      }}
+    >
+      <div className="sheet">
+        <div className="sheet-head row between">
+          <h2 id="shortcuts-title">Keyboard shortcuts</h2>
+          <IconButton icon={X} label="Close" onClick={onClose} />
+        </div>
+        <div className="shortcuts-list">
+          {SHORTCUT_GROUPS.map((group) => (
+            <section key={group.title} className="shortcuts-group">
+              <h3>{group.title}</h3>
+              {group.items.map((item) => (
+                <div key={item.label} className="shortcut-row">
+                  <span>{item.label}</span>
+                  <span className="shortcut-keys">
+                    {item.keys.map((k) => (
+                      <kbd key={k}>{k}</kbd>
+                    ))}
+                  </span>
+                </div>
+              ))}
+            </section>
+          ))}
+        </div>
+      </div>
+    </dialog>
+  )
+}
+
 function Brand() {
   return (
     <button className="brand row" onClick={() => go('today')} aria-label="moose home">
@@ -112,17 +204,18 @@ function Navigation() {
       </div>
       <div className="sidebar-foot">
         <Frond />
-        <button className="nav-link" title="Settings" onClick={() => open('settings')}>
-          <Cog />
-          <span>Settings</span>
-        </button>
+        <div className="sidebar-foot-actions">
+          <button className="nav-link" title="Settings" aria-label="Settings" onClick={() => open('settings')}>
+            <Cog />
+            <span>Settings</span>
+          </button>
+        </div>
       </div>
     </aside>
   )
 }
 function Top() {
-  const { db, page, now, change, open, capture } = useStore()
-  const light = db.settings.theme === 'light'
+  const { db, page, now, open, capture } = useStore()
   const title =
     page.view === 'reader'
       ? 'Lecture'
@@ -134,10 +227,6 @@ function Top() {
       <div className="mobile-head">
         <Brand />
         <div className="row">
-          <IconButton
-            icon={light ? Moon : Sun}
-            label={'Switch to ' + (light ? 'dark' : 'light') + ' theme'}
-            onClick={() => change((d) => ({ ...d, settings: { ...d.settings, theme: light ? 'dark' : 'light' } }))} />
           <IconButton icon={Search} label="Search" onClick={() => open('search')} />
           <IconButton icon={Cog} label="Settings" onClick={() => open('settings')} />
         </div>
@@ -160,13 +249,6 @@ function Top() {
           ) : (
             <SyncPill />
           )}
-          <IconButton
-            icon={light ? Moon : Sun}
-            label={'Switch to ' + (light ? 'dark' : 'light') + ' theme'}
-            onClick={() =>
-              change((d) => ({ ...d, settings: { ...d.settings, theme: light ? 'dark' : 'light' } }))
-            }
-          />
         </div>
       </div>
     </header>
@@ -174,14 +256,16 @@ function Top() {
 }
 function App({initial}: {initial: Library}) {
   const workspace = useWorkspace(initial)
-  const {db,saveStatus,locked,hasCode,importing,issue,fail} = workspace
+  const {db,saveStatus,locked,autoSyncing,autoSyncMessage,hasCode,importing,issue,fail} = workspace
   const [page, route] = useState(readRoute)
   const missing = page.view==='reader' && !lesson(db,page.id)
   const [modal, open] = useState<Modal>(null),
+    [shortcutsOpen, setShortcutsOpen] = useState(false),
     [chosen, choose] = useState('')
   const [, setDate] = useState(() => new Date())
   const [message, announce] = useState('')
   const timer = useRef(0)
+  const prevTheme = useRef(db.settings.theme)
   const hasSamples = Object.keys(db.samples).length > 0
   // Default to device clock; only allow optional demo preview time when sample lectures are loaded.
   const now = hasSamples && !db.useClock ? day(new Date(), 0, db.previewTime) : new Date()
@@ -201,15 +285,47 @@ function App({initial}: {initial: Library}) {
         document.getElementById('saved-pairing')?.focus()
         return
       }
+      setShortcutsOpen(false)
       open(null)
       route(readRoute())
       window.scrollTo({ top: 0 })
       document.querySelector('main')?.focus({ preventScroll: true })
     }
     function key(e: KeyboardEvent) {
-      if (e.key.toLowerCase() === 'k' && (e.metaKey || e.ctrlKey) && !document.querySelector('dialog')) {
-        e.preventDefault()
-        open('search')
+      if (isEditableTarget(e.target)) return
+      const mod = e.ctrlKey || e.metaKey
+      if (mod && !e.altKey && !e.shiftKey && e.key === '/') {
+        const dialog = document.querySelector('dialog')
+        if (!dialog || dialog.getAttribute('aria-labelledby') === 'shortcuts-title') {
+          e.preventDefault()
+          setShortcutsOpen((v) => !v)
+        }
+        return
+      }
+      if (document.querySelector('dialog')) return
+      if (mod && !e.altKey && !e.shiftKey) {
+        if (e.key.toLowerCase() === 'k') {
+          e.preventDefault()
+          open('search')
+        } else if (e.key === ',') {
+          e.preventDefault()
+          open('settings')
+        }
+      } else if (e.altKey && !mod && !e.shiftKey) {
+        const routeFor =
+          e.key === '1'
+            ? 'today'
+            : e.key === '2'
+              ? 'timetable'
+              : e.key === '3'
+                ? 'library'
+                : e.key === '4'
+                  ? 'tutor'
+                  : ''
+        if (routeFor) {
+          e.preventDefault()
+          go(routeFor)
+        }
       }
     }
     window.addEventListener('hashchange', move)
@@ -225,7 +341,15 @@ function App({initial}: {initial: Library}) {
     }
   }, [])
   useLayoutEffect(() => {
-    document.documentElement.dataset.theme = db.settings.theme
+    const root = document.documentElement
+    if (prevTheme.current !== db.settings.theme) {
+      prevTheme.current = db.settings.theme
+      root.classList.add('theme-switching')
+      const id = window.setTimeout(() => root.classList.remove('theme-switching'), 280)
+      root.dataset.theme = db.settings.theme
+      return () => window.clearTimeout(id)
+    }
+    root.dataset.theme = db.settings.theme
   }, [db.settings.theme])
   const unsaved = !['Saving…', 'Saved locally'].includes(saveStatus)
   return (
@@ -241,7 +365,7 @@ function App({initial}: {initial: Library}) {
         toast,
       }}
     >
-      <div inert={locked} className={'app' + (db.compact ? ' compact' : '')}>
+      <div inert={locked || autoSyncing} className={'app' + (db.compact ? ' compact' : '')}>
         <Navigation />
         <main
           tabIndex={-1}
@@ -280,6 +404,16 @@ function App({initial}: {initial: Library}) {
           </div>
         </main>
       </div>
+      {autoSyncing && (
+        <div className="autosync-overlay" role="dialog" aria-modal="true" aria-labelledby="autosync-title">
+          <div className="autosync-card">
+            <div className="autosync-spinner" aria-hidden="true" />
+            <h2 id="autosync-title">Syncing backup</h2>
+            <p>{autoSyncMessage || 'Downloading latest backup…'}</p>
+          </div>
+        </div>
+      )}
+      {shortcutsOpen && <ShortcutsSheet onClose={() => setShortcutsOpen(false)} />}
       {modal === 'settings' || modal === 'sync' || modal === 'keys' ? (
         <Settings />
       ) : modal === 'search' ? (

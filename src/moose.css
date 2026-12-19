@@ -289,14 +289,21 @@ dialog,
   font-family: var(--ui);
 }
 .text-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   color: var(--accent-text);
   font-size: 13.5px;
   gap: 6px;
-  min-height: 36px;
+  min-height: 34px;
+  padding: 0 6px;
+  border-radius: 7px;
+  width: fit-content;
 }
 .text-link:hover {
   text-decoration: underline;
   text-underline-offset: 4px;
+  background: color-mix(in srgb, var(--accent-text) 9%, transparent);
 }
 .text-link svg,
 .fine svg,
@@ -307,12 +314,14 @@ dialog,
   height: 16px;
 }
 .back {
+  display: inline-flex;
+  align-items: center;
   color: var(--foreground-secondary);
-  border-radius: 6px;
+  border-radius: 8px;
   gap: 7px;
-  min-height: 39px;
-  padding: 0 9px;
-  margin-left: -9px;
+  min-height: 38px;
+  padding: 0 10px;
+  margin-left: -10px;
 }
 .fine,
 .metadata,
@@ -427,7 +436,9 @@ main {
   transform: translateY(1.5px);
 }
 .collapse {
-  width: 30px;
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
   color: var(--foreground-muted);
 }
 .collapse svg {
@@ -486,8 +497,17 @@ main {
   padding-top: 24px;
 }
 .subject-nav .caps {
-  margin: 0 14px 12px;
+  margin: 0 10px 10px 14px;
   color: var(--foreground-muted);
+}
+.subject-nav .caps .icon {
+  width: 30px;
+  height: 30px;
+  border-radius: 7px;
+}
+.subject-nav .caps .icon svg {
+  width: 17px;
+  height: 17px;
 }
 .subject-nav .nav-link {
   height: 38px;
@@ -514,10 +534,6 @@ main {
   pointer-events: none;
 }
 .sidebar-foot .nav-link {
-  border-top: 1px solid var(--border);
-  border-radius: 0;
-  padding-top: 14px;
-  height: 55px;
   margin-bottom: 0;
 }
 .page-heading {
@@ -539,6 +555,9 @@ main {
   gap: 17px;
 }
 .sync-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   gap: 6px;
   background: var(--green-wash);
   border: 1px solid var(--green-rule);
@@ -552,6 +571,7 @@ main {
 }
 .sync-pill:hover {
   border-color: currentColor;
+  background: color-mix(in srgb, var(--moss-text) 12%, var(--green-wash));
 }
 .sync-pill svg {
   width: 17px;
@@ -630,11 +650,11 @@ main {
   font-size: clamp(42px, 3.65vw, 57px);
   letter-spacing: -0.045em;
   line-height: 1.1;
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  margin: 12px -9px 10px;
-  padding: 0 9px;
-  border-radius: 7px;
+  margin: 12px -10px 10px;
+  padding: 4px 10px;
+  border-radius: 10px;
   gap: 13px;
   font-weight: 450;
 }
@@ -696,12 +716,15 @@ main {
   height: 20px;
 }
 .demo-info {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   background: var(--surface);
-  border-radius: 999px;
   font-size: 12.5px;
   gap: 6px;
-  border-radius: 6px;
-  padding: 10px 7px;
+  border-radius: 8px;
+  padding: 8px 10px;
+  min-height: 36px;
 }
 .demo-info svg {
   width: 15px;
@@ -1016,12 +1039,17 @@ main {
   font-size: 14px;
 }
 .tabs {
-  gap: 23px;
+  gap: 10px;
 }
 .tabs button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   font-size: 15px;
   color: var(--foreground-secondary);
   height: 38px;
+  padding: 0 10px;
+  border-radius: 8px;
   position: relative;
 }
 .tabs button[aria-pressed='true'] {
@@ -1032,13 +1060,15 @@ main {
   content: '';
   position: absolute;
   bottom: -16px;
-  left: 0;
-  right: 0;
+  left: 10px;
+  right: 10px;
   height: 2px;
+  border-radius: 2px;
   background: currentColor;
 }
 .tabs button:hover {
   color: var(--foreground);
+  background: var(--surface-hover);
 }
 .expanded {
   padding-block: 24px;

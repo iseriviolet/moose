@@ -1,17 +1,50 @@
 import { validVisual } from './visualContract'
-import type { ChatMessage, ChatThread, Lecture, MarkerKind, RecordingStatus, Subject, Transcription, TutorAnswer } from './contract'
-import { counts, defaultLanguage, defaultModel, isPractice, iso, startSession, transcript, uid, type Library } from './model'
+import { withScenes } from './scenes'
+import { conflict } from './schedule'
+import type {
+  ChatMessage,
+  ChatThread,
+  ChatVisual,
+  Lecture,
+  MarkerKind,
+  ParsedSchedule,
+  RecordingStatus,
+  Subject,
+  TimetableSlot,
+  Transcription,
+  TutorAnswer,
+} from './contract'
+import {
+  counts,
+  defaultAiProvider,
+  defaultLanguage,
+  defaultModel,
+  isPractice,
+  iso,
+  startSession,
+  THEMES,
+  transcript,
+  uid,
+  type Library,
+} from './model'
 
 // Migration is local to the desktop. Old demo flags never count as provider credentials.
 export function desktopLibrary(db: Library): Library {
   const settings = db.settings
+  const tutorProvider = settings.tutorProvider || defaultAiProvider
+  const tutorModel = !settings.tutorModel || settings.tutorModel === 'openrouter/free'
+    ? defaultModel
+    : settings.tutorModel
+  const theme = THEMES.some(t => t.id === settings.theme) ? settings.theme : 'dark'
   return {
     ...db, useClock: true,
     settings: {
       ...settings,
+      theme,
       transcriptionProvider: settings.transcriptionProvider === 'local_desktop' ? 'local_desktop' : 'deepgram',
       transcriptionLanguage: settings.transcriptionLanguage || defaultLanguage,
-      tutorModel: settings.tutorModel || defaultModel,
+      tutorProvider,
+      tutorModel,
       openaiKeyConfigured: false, groqKeyConfigured: false,
     },
   }
@@ -164,4 +197,188 @@ export function appendAnswer(db:Library, scope:Pick<ChatThread,'subjectId'|'lect
 
 export function deleteThread(db:Library, id:string) {
   return {...db,threads:db.threads.filter(t=>t.id!==id),messages:db.messages.filter(m=>m.threadId!==id)}
+}
+
+export function saveLectureVisuals(
+  db: Library,
+  lectureId: string,
+  visuals: ChatVisual[],
+  summaryBullet?: string,
+): Library {
+  const lecture = db.lectures.find(l => l.id === lectureId)
+  if (!lecture) return db
+  const existing = lecture.visuals ?? []
+  const seenKey = new Set(existing.map(v => `${v.kind}|${v.title}|${v.spec}`))
+  const seenId = new Set(existing.map(v => v.id))
+  const nextVisuals = [...existing]
+  for (const raw of visuals) {
+    if (nextVisuals.length >= 12) break
+    if (!validVisual(raw)) continue
+    const key = `${raw.kind}|${raw.title}|${raw.spec}`
+    if (seenKey.has(key)) continue
+    seenKey.add(key)
+    const id = raw.id && !seenId.has(raw.id) ? raw.id : uid()
+    seenId.add(id)
+    nextVisuals.push({ ...raw, id })
+  }
+  const bullet = typeof summaryBullet === 'string'
+    ? summaryBullet.replace(/\r\n|\r|\n/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 400)
+    : ''
+  const nextBullets = bullet && !lecture.briefBullets.includes(bullet)
+    ? [...lecture.briefBullets, bullet]
+    : lecture.briefBullets
+  if (nextVisuals.length === existing.length && nextBullets === lecture.briefBullets) return db
+  return {
+    ...db,
+    lectures: db.lectures.map(l =>
+      l.id === lectureId ? { ...l, visuals: nextVisuals, briefBullets: nextBullets } : l,
+    ),
+  }
+}
+
+const subjectAccents: Subject['accentToken'][] = ['primary', 'sage', 'moss', 'heather', 'wheat', 'clay']
+
+function pickNextAccent(subjects: Subject[]): Subject['accentToken'] {
+  const countsMap = new Map(subjectAccents.map(a => [a, 0]))
+  for (const s of subjects) {
+    if (countsMap.has(s.accentToken)) countsMap.set(s.accentToken, countsMap.get(s.accentToken)! + 1)
+  }
+  return subjectAccents.reduce((best, cur) => (countsMap.get(cur)! < countsMap.get(best)! ? cur : best), subjectAccents[0])
+}
+
+function makeShortCode(name: string): string {
+  const words = name.trim().split(/\s+/).filter(Boolean)
+  if (words.length >= 2) {
+    return words.slice(0, 3).map(w => w[0]).join('').toUpperCase().slice(0, 6)
+  }
+  return name.trim().slice(0, 4).toUpperCase() || 'CLS'
+}
+
+export function importScheduleBatch(
+  db: Library,
+  items: ParsedSchedule,
+): { db: Library; addedSubjects: number; addedSlots: number; skippedConflicts: number } {
+  const nextSubjects = [...db.subjects]
+  const nextSlots = [...db.slots]
+  let addedSubjects = 0
+  let addedSlots = 0
+  let skippedConflicts = 0
+  const now = iso()
+
+  const norm = (s: string) => s.trim().toLowerCase()
+  const findSubject = (name: string, shortCode?: string) => {
+    const nName = norm(name)
+    const nCode = shortCode ? norm(shortCode) : ''
+    return nextSubjects.find(s =>
+      (nCode && norm(s.shortCode) === nCode) ||
+      (nName && (norm(s.name) === nName || norm(s.shortCode) === nName)),
+    )
+  }
+
+  for (const item of items.subjects ?? []) {
+    const name = item.name?.trim()
+    if (!name) continue
+    const shortCode = item.shortCode?.trim() || makeShortCode(name)
+    if (findSubject(name, shortCode)) continue
+    const language = item.language && /^[a-z0-9-]{1,24}$/i.test(item.language.trim())
+      ? item.language.trim()
+      : undefined
+    nextSubjects.push({
+      id: uid(),
+      name,
+      shortCode,
+      accentToken: pickNextAccent(nextSubjects),
+      glossaryTerms: [],
+      ...(language ? { language } : {}),
+      createdAt: now,
+    })
+    addedSubjects++
+  }
+
+  const timeOk = (s: string) => typeof s === 'string' && /^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(s)
+  for (const slot of items.slots ?? []) {
+    const subjName = slot.subjectName?.trim()
+    if (!subjName) continue
+    if (!Number.isInteger(slot.weekday) || slot.weekday < 0 || slot.weekday > 6) continue
+    if (!timeOk(slot.startTime) || !timeOk(slot.endTime) || slot.startTime === slot.endTime) continue
+    let subj = findSubject(subjName)
+    if (!subj) {
+      subj = {
+        id: uid(),
+        name: subjName,
+        shortCode: makeShortCode(subjName),
+        accentToken: pickNextAccent(nextSubjects),
+        glossaryTerms: [],
+        createdAt: now,
+      }
+      nextSubjects.push(subj)
+      addedSubjects++
+    }
+    const room = slot.room?.trim() || undefined
+    const draft: TimetableSlot = {
+      id: uid(),
+      subjectId: subj.id,
+      weekday: slot.weekday as TimetableSlot['weekday'],
+      startTime: slot.startTime,
+      endTime: slot.endTime,
+      ...(room ? { room } : {}),
+    }
+    if (conflict(nextSlots, draft)) {
+      skippedConflicts++
+      continue
+    }
+    nextSlots.push(draft)
+    addedSlots++
+  }
+
+  return {
+    db: { ...db, subjects: withScenes(nextSubjects), slots: nextSlots },
+    addedSubjects,
+    addedSlots,
+    skippedConflicts,
+  }
+}
+
+export function replaceLastAssistantAnswer(
+  db: Library,
+  threadId: string,
+  userMsgId: string,
+  answer: TutorAnswer,
+): Library {
+  const userIdx = db.messages.findIndex(
+    m => m.threadId === threadId && m.id === userMsgId && m.role === 'user',
+  )
+  if (userIdx === -1) return db
+  const now = iso()
+  const reasoning = typeof answer.reasoning === 'string' && answer.reasoning.trim() ? answer.reasoning.trim() : undefined
+  const steps = Array.isArray(answer.steps)
+    ? answer.steps.filter((s): s is string => typeof s === 'string' && !!s.trim()).map(s => s.trim()).slice(0, 12)
+    : undefined
+  const reply: ChatMessage = {
+    id: uid(),
+    threadId,
+    role: 'assistant',
+    contentMd: answer.contentMd,
+    citations: answer.citations,
+    visuals: (answer.visuals ?? []).filter(v => validVisual(v)).slice(0, 3),
+    ...(reasoning ? { reasoning } : {}),
+    ...(steps?.length ? { steps } : {}),
+    createdAt: now,
+  }
+
+  let targetIdx = -1
+  for (let i = userIdx + 1; i < db.messages.length; i++) {
+    if (db.messages[i].threadId === threadId) {
+      if (db.messages[i].role === 'assistant') targetIdx = i
+      break
+    }
+  }
+  const nextMessages = targetIdx !== -1
+    ? db.messages.map((m, i) => (i === targetIdx ? reply : m))
+    : [...db.messages.slice(0, userIdx + 1), reply, ...db.messages.slice(userIdx + 1)]
+  const existingThread = db.threads.find(t => t.id === threadId)
+  const nextThreads = existingThread
+    ? [{ ...existingThread, updatedAt: now }, ...db.threads.filter(t => t.id !== threadId)]
+    : db.threads
+  return { ...db, threads: nextThreads, messages: nextMessages }
 }

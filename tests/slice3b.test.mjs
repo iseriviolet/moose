@@ -11,10 +11,11 @@ const { outputFiles } = await build({
       "export * from './src/visuals'",
       "export { CitationDisclosure, ThoughtDisclosure, Response, Tutor } from './src/Tutor'",
       "export { Reader, isVideoLecture, youtubeVideoId, youtubeEmbedUrl, lectureVisualsFor, lectureVisualEntriesFor, shouldFollowActiveLine } from './src/Reader'",
+      "export { Timetable } from './src/Timetable'",
       "export { ImportModes } from './src/ImportSheet'",
       "export { Context } from './src/shared'",
       "export { seed, uid, iso } from './src/model'",
-      "export { appendAnswer } from './src/desktop'",
+      "export { appendAnswer, saveLectureVisuals } from './src/desktop'",
       "export { createElement } from 'react'",
       "export { renderToStaticMarkup } from 'react-dom/server'",
     ].join('\n'),
@@ -51,11 +52,11 @@ function renderInStore(Component, db, props = {}, store = {}) {
     restore: async () => {},
     deleteLecture: async () => {},
     hasCode: { current: false },
-    keys: { deepgram: true, openrouter: true, persistent: true },
+    keys: { deepgram: true, openrouter: true, google: false, openai: false, anthropic: false, groq: false, persistent: true },
     keyError: '',
     keyBusy: null,
     checkKeys: () => {},
-    updateKeys: async () => ({ deepgram: true, openrouter: true, persistent: true }),
+    updateKeys: async () => ({ deepgram: true, openrouter: true, google: false, openai: false, anthropic: false, groq: false, persistent: true }),
     now: new Date(),
     page: { view: 'tutor', id: '', at: 0, key: '' },
     modal: null,
@@ -794,4 +795,65 @@ test('ThoughtDisclosure hides when empty, defaults collapsed, and safely renders
   assert.match(openHtml, /Selected 2 segments/)
   assert.match(openHtml, /<strong>limit<\/strong>/)
   assert.doesNotMatch(openHtml, /<script>/)
+})
+
+test('Reader shows Whiteboard -> visual button & Lecture.visuals, Timetable shows Import from photo, and Tutor shows Retry button', () => {
+  const db = m.seed()
+  const lecId = db.lectures[0].id
+  const boardVisual = {
+    id: 'wb-vis-1',
+    kind: 'plot2d',
+    title: 'Whiteboard tangent',
+    spec: JSON.stringify({
+      xRange: [-2, 2],
+      yRange: [-1, 5],
+      curves: [{ expr: 'x^2', label: 'f(x)', color: 'moss' }],
+    }),
+  }
+  const withBoard = m.saveLectureVisuals(db, lecId, [boardVisual])
+  const entries = m.lectureVisualEntriesFor(withBoard, lecId)
+  assert.ok(entries.some((e) => e.visual.title === 'Whiteboard tangent'))
+
+  const readerHtml = renderInStore(
+    m.Reader,
+    withBoard,
+    {},
+    { page: { view: 'reader', id: lecId, at: 0, key: '0' } },
+  )
+  assert.match(readerHtml, /Whiteboard → visual/)
+  assert.match(readerHtml, /Whiteboard tangent/)
+
+  // Timetable renders Import from photo button
+  const timetableHtml = renderInStore(
+    m.Timetable,
+    db,
+    {},
+    { page: { view: 'timetable', id: '', at: 0, key: '' } },
+  )
+  assert.match(timetableHtml, /Import from photo/)
+
+  // Tutor assistant Response renders Retry button and checks active provider key
+  const googleDb = { ...db, settings: { ...db.settings, tutorProvider: 'google', tutorModel: 'gemini-2.5-flash' } }
+  const tutorWithKey = renderInStore(
+    m.Tutor,
+    googleDb,
+    {},
+    {
+      page: { view: 'tutor', id: 'calc', at: 0, key: db.threads[0].id },
+      keys: { deepgram: false, openrouter: false, google: true, openai: false, anthropic: false, groq: false, persistent: true },
+    },
+  )
+  assert.match(tutorWithKey, /class="secondary retry-btn"[^>]*aria-label="Retry response"/)
+  assert.doesNotMatch(tutorWithKey, /class="secondary retry-btn"[^>]*>.*?Retry<\/button>/)
+
+  const tutorNoKey = renderInStore(
+    m.Tutor,
+    googleDb,
+    {},
+    {
+      page: { view: 'tutor', id: 'calc', at: 0, key: db.threads[0].id },
+      keys: { deepgram: false, openrouter: true, google: false, openai: false, anthropic: false, groq: false, persistent: true },
+    },
+  )
+  assert.match(tutorNoKey, /Google Gemini/)
 })

@@ -58,7 +58,7 @@ test('restoring only replaces study fields and allows local undo',async()=>{
   assert.equal(restored.slots.length,0)
   assert.deepEqual(restored.settings,initial.settings)
   assert.ok(db.canUndo())
-  assert.deepEqual(await db.restore(restored,await db.preview()),initial)
+  assert.deepEqual(await db.restore(restored,(await db.preview()).data),initial)
 })
 test('in-progress capture is checkpointed as paused and blocks restores',async()=>{
   const {db,row}=harness()
@@ -98,7 +98,7 @@ test('m1 library, old backup, custom lecture and empty reset roundtrip',async()=
   assert.deepEqual(await createLibrary(call).load(),real)
   const legacyRestore=await upgraded.restore(real,checkedStudy(old))
   assert.deepEqual(legacyRestore.transcripts,{})
-  assert.deepEqual(await upgraded.preview(),checkedStudy(real))
+  assert.deepEqual((await upgraded.preview()).data,checkedStudy(real))
   for(const entry of [{lectureId:'other'},{startSec:-1},{endSec:300},{endSec:1000},{text:null}]){
     assert.throws(()=>checkedStudy({...real,transcripts:{real:[{...seg,...entry}]}}))
   }
@@ -132,7 +132,7 @@ test('tutor and brief wait for committed revision and never trigger a backup',as
  const save=db.save({...current,compact:!current.compact})
  await Promise.all([save,db.ask({question:'why?'}),db.brief('l',undefined,true)])
  assert.deepEqual(seen,[['tutor_ask',{expected:2,request:{question:'why?'}}],
-   ['lecture_brief',{expected:2,lectureId:'l',model:undefined,localOnly:true}]])
+   ['lecture_brief',{expected:2,lectureId:'l',provider:undefined,model:undefined,localOnly:true}]])
  const cancelled=[]
  const dbCancel=createLibrary(async(cmd,args)=>{
    if(cmd==='tutor_cancel'){cancelled.push(args);return}
@@ -203,7 +203,7 @@ test('old libraries, manual backups and optional import metadata round trip',asy
  const study=checkedStudy(next)
  assert.deepEqual(checkedStudy(JSON.parse(JSON.stringify(study))),study)
  await db.restore(next,checkedStudy(m1))
- assert.deepEqual((await db.preview()).lectures[0],next.lectures[0])
+ assert.deepEqual((await db.preview()).data.lectures[0],next.lectures[0])
  for(const invalid of [{sourceUrl:'javascript:alert(1)'},{sourceKind:'unknown'},{language:' '},
      {transcriptSource:'other'},{filePath:'private'},{sourceChannel:3}]){
     assert.throws(()=>checkedStudy({...next,lectures:next.lectures.map((l,i)=>i?l:{...l,...invalid})}))

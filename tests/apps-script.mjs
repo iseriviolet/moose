@@ -42,6 +42,18 @@ export function mock(key) {
         const index=Number(pageToken ?? 0)
         return {files:all.slice(index,index+2),nextPageToken:index+2<all.length?String(index+2):undefined}
       },
+      remove(id){
+        stats.writes++
+        if(!files.has(id))throw Error('missing')
+        if(stats.failRemove)throw Error('remove_denied')
+        files.delete(id)
+      },
+      update(meta,id){
+        stats.writes++
+        if(!files.has(id))throw Error('missing')
+        Object.assign(files.get(id),meta)
+        return files.get(id)
+      },
     }},
     ScriptApp:{getOAuthToken:()=> 'mock'},
     UrlFetchApp:{fetch:(url,opts)=>{

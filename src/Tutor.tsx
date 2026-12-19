@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import {
   ArrowUp,
   ArrowUpRight,
@@ -9,12 +9,21 @@ import {
   History,
   KeyRound,
   Plus,
+  RotateCcw,
   Square,
   Trash2,
 } from 'lucide-react'
-import type { ChatCitation, ChatMessage, TutorStreamEvent } from './contract'
-import { appendAnswer, deleteThread } from './desktop'
+import type { AiProvider, ChatCitation, ChatMessage, TutorStreamEvent } from './contract'
+import { appendAnswer, deleteThread, replaceLastAssistantAnswer } from './desktop'
 import { clock, dateText, defaultModel, iso, latest, lesson, subject, uid } from './model'
+
+const PROVIDER_LABELS: Record<AiProvider, string> = {
+  openrouter: 'OpenRouter',
+  google: 'Google Gemini',
+  openai: 'OpenAI',
+  anthropic: 'Anthropic',
+  groq: 'Groq',
+}
 import { library, problem } from './native'
 import { SafeMarkdown } from './markdown'
 import { AddSubject, Empty, go, IconButton, Label, useStore } from './shared'
@@ -26,29 +35,41 @@ export function CitationDisclosure({
   initialOpen = false,
   onOpen,
   hasLecture,
+  action,
 }: {
   citations: ChatCitation[]
   initialOpen?: boolean
   onOpen: (c: ChatCitation) => void
   hasLecture: (lectureId: string) => boolean
+  action?: ReactNode
 }) {
   const [open, setOpen] = useState(initialOpen)
   const listId = useId()
   const count = citations.length
   if (!count) return null
+  const toggle = (
+    <button
+      type="button"
+      className="citations-toggle row"
+      aria-expanded={open}
+      aria-controls={listId}
+      onClick={() => setOpen((v) => !v)}
+    >
+      <BookOpen aria-hidden="true" />
+      <span>{count === 1 ? '1 citation' : `${count} citations`}</span>
+      <ChevronDown className="citations-chevron" aria-hidden="true" />
+    </button>
+  )
   return (
     <div className="citations-box">
-      <button
-        type="button"
-        className="citations-toggle row"
-        aria-expanded={open}
-        aria-controls={listId}
-        onClick={() => setOpen((v) => !v)}
-      >
-        <BookOpen aria-hidden="true" />
-        <span>{count === 1 ? '1 citation' : `${count} citations`}</span>
-        <ChevronDown className="citations-chevron" aria-hidden="true" />
-      </button>
+      {action ? (
+        <div className="row wrap citations-bar">
+          {toggle}
+          {action}
+        </div>
+      ) : (
+        toggle
+      )}
       <div id={listId} hidden={!open}>
         {open && (
           <ol className="citation-list" aria-label="Cited lecture moments">
@@ -186,6 +207,8 @@ export function Response({
   selectedVisualMsgId,
   selectedVisualIndex,
   onSelectVisuals,
+  onRetry,
+  retryDisabled = false,
 }: {
   msg: ChatMessage
   animate?: boolean
@@ -194,6 +217,8 @@ export function Response({
   selectedVisualMsgId?: string
   selectedVisualIndex?: number
   onSelectVisuals?: (messageId: string, visualIndex: number) => void
+  onRetry?: () => void
+  retryDisabled?: boolean
 }) {
   const { db } = useStore()
   const isLegacySample = msg.visuals.length > 0 && msg.citations.some((c) => !!db.samples[c.lectureId])
@@ -202,6 +227,21 @@ export function Response({
     if (!lesson(db, c.lectureId)) return
     go('reader/' + c.lectureId + '/' + c.startSec)
   }
+  const hasVisualPills = !typing && msg.visuals.length > 0 && !!onSelectVisuals
+  const hasCitations = !typing && msg.citations.length > 0
+  const retryButton =
+    !typing && onRetry ? (
+      <button
+        type="button"
+        className="secondary retry-btn"
+        aria-label="Retry response"
+        title="Retry"
+        disabled={retryDisabled}
+        onClick={onRetry}
+      >
+        <RotateCcw aria-hidden="true" />
+      </button>
+    ) : null
   return (
     <div className={'answer' + (typing ? ' typing' : '')}>
       <div className="row byline">
@@ -211,7 +251,7 @@ export function Response({
       <ThoughtDisclosure reasoning={msg.reasoning} steps={msg.steps} />
       <SafeMarkdown content={text} citations={msg.citations} onCite={openCitation} />
       {typing && <span className="typing-caret" aria-hidden="true" />}
-      {!typing && msg.visuals.length > 0 && onSelectVisuals && (
+      {hasVisualPills && (
         <div className="visual-pills row wrap" role="group" aria-label="Visuals in this answer">
           {msg.visuals.map((v, i) => {
             const Icon = visualIcon(v.kind)
@@ -224,13 +264,14 @@ export function Response({
                 type="button"
                 className="visual-pill"
                 aria-pressed={active}
-                onClick={() => onSelectVisuals(msg.id, i)}
+                onClick={() => onSelectVisuals!(msg.id, i)}
               >
                 <Icon aria-hidden="true" />
                 <span>{v.title}</span>
               </button>
             )
           })}
+          {retryButton}
         </div>
       )}
       {!typing && (
@@ -238,7 +279,11 @@ export function Response({
           citations={msg.citations}
           onOpen={openCitation}
           hasLecture={(lectureId) => !!lesson(db, lectureId)}
+          action={!hasVisualPills ? retryButton : undefined}
         />
+      )}
+      {!hasVisualPills && !hasCitations && retryButton && (
+        <div className="answer-actions row">{retryButton}</div>
       )}
     </div>
   )
@@ -271,6 +316,7 @@ export function Tutor() {
   const [text, setText] = useState('')
   const [history, setHistory] = useState(false)
   const [asking, setAsking] = useState(false)
+  const [retryingMsgId, setRetryingMsgId] = useState('')
   const [pending, setPending] = useState<{
     id: string
     threadId: string
@@ -294,7 +340,9 @@ export function Tutor() {
   const feed = useRef<HTMLDivElement>(null)
   const studioRef = useRef<HTMLDivElement>(null)
 
-  const hasKey = !!keys?.openrouter
+  const provider: AiProvider = db.settings.tutorProvider || 'openrouter'
+  const providerName = PROVIDER_LABELS[provider] || provider
+  const hasKey = !!keys?.[provider]
   const keyChecked = !!keys
   const model = db.settings.tutorModel || defaultModel
 
@@ -391,37 +439,48 @@ export function Tutor() {
 
   async function askTutor(
     rawQuestion: string,
-    opts?: { lectureId?: string; subjectId?: string; threadId?: string },
+    opts?: {
+      lectureId?: string
+      subjectId?: string
+      threadId?: string
+      retryUserMsgId?: string
+      retryAssistantMsgId?: string
+    },
   ) {
     const question = rawQuestion.trim()
     if (!question || asking) return
-    if (!keys?.openrouter) {
-      setAskError('Add an OpenRouter API key in Settings first.')
+    if (!keys?.[provider]) {
+      setAskError(`Add a ${providerName} API key in Settings first.`)
       return
     }
     const gen = generation.current
     const targetLectureId = opts?.lectureId ?? pinned?.id
     const targetSubjectId = opts?.subjectId ?? (subjectId || pinned?.subjectId || undefined)
     const threadId = opts?.threadId ?? selected?.id
+    const isRetry = !!(opts?.retryUserMsgId && threadId)
     const fromComposer = !opts
     const requestId = uid()
     activeRequestId.current = requestId
     streamedContentRef.current = false
     setAsking(true)
+    setRetryingMsgId(isRetry ? (opts?.retryAssistantMsgId || '') : '')
     setAskError('')
     setLive({ requestId, steps: [], reasoning: '', contentMd: '' })
-    setPending({
-      id: uid(),
-      threadId: threadId || '',
-      subjectId: targetSubjectId || '',
-      contentMd: question,
-      createdAt: iso(),
-    })
+    if (!isRetry) {
+      setPending({
+        id: uid(),
+        threadId: threadId || '',
+        subjectId: targetSubjectId || '',
+        contentMd: question,
+        createdAt: iso(),
+      })
+    }
     if (fromComposer) setText('')
     try {
       await library.save(current())
       const answer = await library.ask({
         question,
+        provider,
         model,
         lectureId: targetLectureId || undefined,
         subjectId: targetSubjectId || undefined,
@@ -430,23 +489,35 @@ export function Tutor() {
       })
       if (gen !== generation.current) return
       const nextThreadId = threadId || uid()
-      const scope = {
-        subjectId: targetSubjectId || undefined,
-        lectureId: targetLectureId || undefined,
+      let nextDb = current()
+      let replyId = ''
+      if (isRetry && opts?.retryUserMsgId) {
+        nextDb = replaceLastAssistantAnswer(current(), nextThreadId, opts.retryUserMsgId, answer)
+        const userIdx = nextDb.messages.findIndex((m) => m.id === opts.retryUserMsgId)
+        replyId = userIdx >= 0 ? (nextDb.messages[userIdx + 1]?.id || '') : (nextDb.messages.at(-1)?.id || '')
+      } else {
+        const scope = {
+          subjectId: targetSubjectId || undefined,
+          lectureId: targetLectureId || undefined,
+        }
+        nextDb = appendAnswer(current(), scope, nextThreadId, question, answer)
+        replyId = nextDb.messages.at(-1)?.id || ''
       }
-      const nextDb = appendAnswer(current(), scope, nextThreadId, question, answer)
-      const replyId = nextDb.messages.at(-1)?.id || ''
       activeRequestId.current = ''
       setLive(null)
       setPending(null)
+      setRetryingMsgId('')
       setAnimatingMsgId(streamedContentRef.current ? '' : replyId)
       change(() => nextDb)
-      go('tutor/' + (targetSubjectId || 'all') + '/' + nextThreadId)
+      if (!isRetry) {
+        go('tutor/' + (targetSubjectId || 'all') + '/' + nextThreadId)
+      }
     } catch (err) {
       if (gen === generation.current) {
         activeRequestId.current = ''
         setLive(null)
         setPending(null)
+        setRetryingMsgId('')
         if (fromComposer) setText((prev) => prev || question)
         if (err !== 'cancelled') {
           const msg = problem(err)
@@ -461,8 +532,30 @@ export function Tutor() {
       if (gen === generation.current) {
         activeRequestId.current = ''
         setAsking(false)
+        setRetryingMsgId('')
       }
     }
+  }
+
+  function findPrecedingUserMessage(assistantMsgId: string): ChatMessage | undefined {
+    const idx = messages.findIndex((m) => m.id === assistantMsgId)
+    for (let i = idx - 1; i >= 0; i--) {
+      if (messages[i].role === 'user') return messages[i]
+    }
+    return undefined
+  }
+
+  function retryResponse(assistantMsgId: string) {
+    if (!selected || asking || !hasKey) return
+    const userMsg = findPrecedingUserMessage(assistantMsgId)
+    if (!userMsg) return
+    void askTutor(userMsg.contentMd, {
+      lectureId: selected.lectureId ?? pinned?.id,
+      subjectId: selected.subjectId ?? (subjectId || pinned?.subjectId || undefined),
+      threadId: selected.id,
+      retryUserMsgId: userMsg.id,
+      retryAssistantMsgId: assistantMsgId,
+    })
   }
 
   // Trigger real OpenRouter debrief or graph once when opened from Reader shortcuts.
@@ -496,7 +589,7 @@ export function Tutor() {
         <div className="row wrap empty-actions">
           <AddSubject />
           <button className="secondary" onClick={() => open('keys')}>
-            <KeyRound /> Configure OpenRouter key
+            <KeyRound /> Configure {providerName} key
           </button>
         </div>
       </Empty>
@@ -622,8 +715,8 @@ export function Tutor() {
       {keyChecked && !hasKey && (
         <div className="notice tutor-key-banner row between wrap" role="status">
           <span>
-            Connect an OpenRouter API key to ask real questions about your transcripts (defaults to{' '}
-            <code>openrouter/free</code>).
+            Connect a {providerName} API key to ask real questions about your transcripts (model:{' '}
+            <code>{model}</code>).
           </span>
           <button type="button" className="primary" onClick={() => open('keys')}>
             <KeyRound /> Settings → API keys
@@ -641,6 +734,34 @@ export function Tutor() {
                     <p className="bubble" key={m.id}>
                       {m.contentMd}
                     </p>
+                  ) : asking && retryingMsgId === m.id ? (
+                    <div className="answer thinking" key={m.id} role="status" aria-label="Generating reply">
+                      <div className="row byline">
+                        <Mark />
+                        moose{' '}
+                        <span>
+                          ·{' '}
+                          {live?.contentMd
+                            ? 'responding'
+                            : live?.reasoning
+                              ? 'thinking'
+                              : 'consulting your notes'}
+                        </span>
+                      </div>
+                      <ThoughtDisclosure reasoning={live?.reasoning} steps={live?.steps} />
+                      {live?.contentMd ? (
+                        <>
+                          <SafeMarkdown content={live.contentMd} citations={[]} onCite={() => {}} />
+                          <span className="typing-caret" aria-hidden="true" />
+                        </>
+                      ) : (
+                        <div className="typing-dots" aria-hidden="true">
+                          <i />
+                          <i />
+                          <i />
+                        </div>
+                      )}
+                    </div>
                   ) : (
                     <Response
                       key={m.id}
@@ -651,6 +772,10 @@ export function Tutor() {
                       selectedVisualMsgId={studioCollapsed ? undefined : activeVisualMsg?.id}
                       selectedVisualIndex={activeVisualIndex}
                       onSelectVisuals={selectVisual}
+                      onRetry={
+                        findPrecedingUserMessage(m.id) ? () => retryResponse(m.id) : undefined
+                      }
+                      retryDisabled={asking || !hasKey}
                     />
                   ),
                 )}
@@ -734,7 +859,7 @@ export function Tutor() {
                 )}
               </div>
             )}
-            {asking && (
+            {asking && !retryingMsgId && (
               <div className="answer thinking" role="status" aria-label="Generating reply">
                 <div className="row byline">
                   <Mark />
@@ -791,7 +916,7 @@ export function Tutor() {
                 onChange={(e) => setText(e.target.value)}
                 placeholder={
                   !hasKey
-                    ? 'Add an OpenRouter key in Settings to start chatting…'
+                    ? `Add a ${providerName} key in Settings to start chatting…`
                     : pinned
                       ? 'Ask about this lecture…'
                       : 'Ask about your classes, transcripts, or ? markers…'

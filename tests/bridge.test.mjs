@@ -97,3 +97,35 @@ test('foreign, moved or renamed files are never returned or fetched',()=>{
   assert.equal(h.send(get).error,'missing')
   assert.equal(h.stats.fetches,0)
 })
+test('clear removes verified backups, handles empty folders, falls back to trash, and rejects invalid payloads',()=>{
+  const h=harness()
+  // Reject invalid clear payloads before any Drive access
+  assert.equal(h.send({op:'clear',id:'0'.repeat(32)}).error,'auth')
+  assert.equal(h.send({op:'clear',blob:'a'.repeat(40)}).error,'auth')
+  assert.equal(h.stats.reads+h.stats.writes,0)
+
+  // Clearing an empty/uncreated folder succeeds with zero writes
+  assert.deepEqual(h.send({op:'clear'}).data,{cleared:0,bytes:0})
+  assert.equal(h.stats.writes,0)
+
+  // Put 3 backups and verify clear deletes all of them while leaving foreign files intact
+  const reqs=[put(),put(),put()]
+  for(const req of reqs) assert.equal(h.send(req).error,null)
+  const root=[...h.files.values()].find(f=>f.appProperties?.moose==='root-v1')
+  h.files.set('foreign_1',{id:'foreign_1',name:'notes.txt',parents:[root.id],trashed:false,ownedByMe:true,shared:false,mimeType:'text/plain',appProperties:{},size:'12',createdTime:new Date().toISOString()})
+  const totalBytes=reqs.reduce((sum,r)=>sum+r.blob.length,0)
+  assert.deepEqual(h.send({op:'clear'}).data,{cleared:3,bytes:totalBytes})
+  assert.deepEqual(h.send().data,{count:0,bytes:0,versions:[]})
+  assert.equal(h.files.has('foreign_1'),true)
+  assert.equal(h.files.has(root.id),true)
+
+  // Fallback to Drive.Files.update({trashed:true}, id) when remove fails
+  const one=put()
+  assert.equal(h.send(one).error,null)
+  h.stats.failRemove=true
+  assert.deepEqual(h.send({op:'clear'}).data,{cleared:1,bytes:one.blob.length})
+  assert.deepEqual(h.send().data,{count:0,bytes:0,versions:[]})
+  const trashed=[...h.files.values()].filter(f=>f.name==='moose-'+one.id+'.v1')
+  assert.equal(trashed.length,1)
+  assert.equal(trashed[0].trashed,true)
+})

@@ -46,7 +46,7 @@ function validBlob_(s) {
 function validate_(r) {
   if (!r || r.v !== 1 || typeof r.rid !== 'string' || !ID_.test(r.rid) ||
       !Number.isSafeInteger(r.ts) || Math.abs(Date.now() - r.ts) > WINDOW_) return false;
-  if (r.op === 'list') return r.id === '' && r.blob === '';
+  if (r.op === 'list' || r.op === 'clear') return r.id === '' && r.blob === '';
   if (typeof r.id !== 'string' || !ID_.test(r.id)) return false;
   return (r.op === 'get' && r.blob === '') || (r.op === 'put' && validBlob_(r.blob));
 }
@@ -145,6 +145,17 @@ function perform_(r,props) {
   const inv = inventory_(root);
   if (r.op === 'list') {
     return {count:inv.count,bytes:inv.bytes,versions:inv.versions.slice(0,30).map(publicVersion_)};
+  }
+  if (r.op === 'clear') {
+    for (const item of inv.versions) {
+      if (!/^[A-Za-z0-9_-]+$/.test(item.file)) throw 'drive';
+      try {
+        Drive.Files.remove(item.file);
+      } catch (_) {
+        Drive.Files.update({trashed:true}, item.file);
+      }
+    }
+    return {cleared:inv.count,bytes:inv.bytes};
   }
   const matching = inv.versions.filter(item => item.id === r.id);
   if (r.op === 'put') {

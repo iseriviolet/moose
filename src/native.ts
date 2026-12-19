@@ -2,8 +2,30 @@ import { validVisual } from './visualContract'
 import { withScenes } from './scenes'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
-import type {AppCapabilities, MediaToolsStatus, YoutubeProbe, YoutubeImport, FileImport, ImportProgress, Provider, KeyStatus, RecordingOptions, RecordingStatus, Transcription, TutorRequest, TutorAnswer, TutorStreamEvent, LectureBrief} from './contract'
-import { elapsed, seed, type Library } from './model'
+import type {
+  AiProvider,
+  AppCapabilities,
+  BackupSettings,
+  FileImport,
+  ImportProgress,
+  KeyStatus,
+  LectureBrief,
+  MediaToolsStatus,
+  ParsedSchedule,
+  Provider,
+  RecordingOptions,
+  RecordingStatus,
+  SchedulePhotoRequest,
+  Transcription,
+  TutorAnswer,
+  TutorRequest,
+  TutorStreamEvent,
+  WhiteboardVisualRequest,
+  WhiteboardVisualResult,
+  YoutubeImport,
+  YoutubeProbe,
+} from './contract'
+import { elapsed, seed, THEMES, type Library } from './model'
 import { conflict } from './schedule'
 import lessons from './lessons.json'
 
@@ -13,6 +35,9 @@ export type Version = {id: string; created: string; bytes: number}
 export type Inventory = {versions: Version[]; bytes: number; count: number}
 export type Pair = {pairing: string; signing: string}
 export type Device = {paired: boolean; persistent: boolean}
+export type ClearedBackups = {cleared: number; bytes: number}
+export type AppliedVault = {keys: KeyStatus; settings?: BackupSettings; importedKeys: number}
+export type BackupPreview = {data: Study; hasVault?: boolean; keyCount?: number; settings?: BackupSettings}
 
 const messages: Record<string,string> = {
   storage: 'Could not save on this device. Check free space and try again.',
@@ -67,6 +92,7 @@ const messages: Record<string,string> = {
   media_file: 'Choose a readable local audio or video file in a supported format.',
   conversion: 'Could not convert the audio. Check the file, ffmpeg and free disk space.',
   empty_audio: 'No audio captured yet. Record for a moment or discard.',
+  script_update: 'Update your Google Apps Script (Code.gs) and create a new deployment version to use Clear backups.',
 }
 export function problem(code: unknown) {
   return typeof code === 'string' && Object.hasOwn(messages, code)
@@ -107,6 +133,7 @@ export function checkedStudy(value: unknown): Study {
     (l.sourceChannel !== undefined && !text(l.sourceChannel)) ||
     (l.sourceUrl !== undefined && (!text(l.sourceUrl) ||
       !/^https:\/\/(?:(?:(?:www|m)\.)?youtube\.com\/(?:watch\?v=|shorts\/|embed\/|live\/)|youtu\.be\/)[a-zA-Z0-9_-]{11}$/.test(l.sourceUrl))) ||
+    (l.visuals !== undefined && (!Array.isArray(l.visuals) || l.visuals.length > 12 || l.visuals.some(v => !validVisual(v, true)))) ||
     Object.hasOwn(l,'filePath'))) invalid()
   for (const [id, key] of Object.entries(samples)) {
     const lecture = lectures.find(l => l.id === id)
@@ -162,7 +189,7 @@ export function createLibrary(call = invoke) {
       try {
         const db = JSON.parse(row.body!) as Library
         Object.assign(db, checkedStudy(db))
-        if (!db.settings || !db.sync || !['light','dark'].includes(db.settings.theme)) throw 'invalid'
+        if (!db.settings || !db.sync || !THEMES.some(t => t.id === db.settings.theme)) throw 'invalid'
         saved = row.body!
         return db
       } catch { throw 'invalid' }
@@ -197,18 +224,40 @@ export function createLibrary(call = invoke) {
     onTutorStream(fn:(event:TutorStreamEvent)=>void) {
       return listen<TutorStreamEvent>('moose-tutor-stream', e => fn(e.payload))
     },
-    async brief(lectureId:string, model?:string, localOnly=false):Promise<LectureBrief> {
+    async brief(lectureId:string, model?:string, localOnly=false, provider?:AiProvider):Promise<LectureBrief> {
       await pending
-      return call<LectureBrief>('lecture_brief', {expected:revision, lectureId, model, localOnly})
+      return call<LectureBrief>('lecture_brief', {expected:revision, lectureId, provider, model, localOnly})
+    },
+    parseSchedulePhoto(request: SchedulePhotoRequest): Promise<ParsedSchedule> {
+      return call<ParsedSchedule>('schedule_parse_photo', { ...request })
+    },
+    async whiteboardToVisual(request: WhiteboardVisualRequest): Promise<WhiteboardVisualResult> {
+      await pending
+      return call<WhiteboardVisualResult>('whiteboard_to_visual', { ...request })
     },
     canUndo: () => undo,
-    async backup() {
+    async backup(settings?: BackupSettings) {
       await pending
-      return call<Version>('bridge_upload', { expected: revision })
+      return call<Version>('bridge_upload', { expected: revision, settings })
     },
-    async preview(id?: string) {
-      const value = id ? await call('bridge_download', {id}) : await call('library_previous')
-      try { return checkedStudy(value) } catch { throw 'invalid' }
+    async preview(id?: string): Promise<BackupPreview> {
+      if (id) {
+        const value = await call<unknown>('bridge_download', {id})
+        try {
+          if (value && typeof value === 'object' && 'study' in value) {
+            const payload = value as { study: unknown; hasVault?: boolean; keyCount?: number; settings?: BackupSettings }
+            return {
+              data: checkedStudy(payload.study),
+              hasVault: !!payload.hasVault,
+              keyCount: typeof payload.keyCount === 'number' ? payload.keyCount : 0,
+              settings: payload.settings,
+            }
+          }
+          return { data: checkedStudy(value) }
+        } catch { throw 'invalid' }
+      }
+      const value = await call('library_previous')
+      try { return { data: checkedStudy(value) } } catch { throw 'invalid' }
     },
     async restore(db:Library, snapshot: Study) {
       if (db.session) throw 'session'
@@ -332,4 +381,6 @@ export const bridge = {
   pair: (url:string, pairing:string) => invoke<Inventory>('bridge_pair', {url, pairing}),
   list: () => invoke<Inventory>('bridge_list'),
   disconnect: () => invoke<void>('bridge_disconnect'),
+  clear: () => invoke<ClearedBackups>('bridge_clear'),
+  applyVault: (id?:string) => invoke<AppliedVault>('bridge_apply_vault', {id}),
 }

@@ -1,8 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react'
-import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Clock3, Plus, X } from 'lucide-react'
+import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Clock3, ImagePlus, Plus, X } from 'lucide-react'
 import type { TimetableSlot } from './contract'
 import { dateText, day, minutes, subject } from './model'
 import { AddSubject, Circle, Empty, go, IconButton, useStore } from './shared'
+import { ScheduleImportSheet } from './ScheduleImportSheet'
 import { blocksOn, dayMinutes, spanText, suggestStart, wallMinute, wallTime, weekdays, type Block } from './schedule'
 
 type View = 'week' | 'day' | 'agenda'
@@ -264,15 +265,24 @@ export function Timetable() {
   const [selected,select]=useState<Date|null>(null)
   const [view,setView]=useState<View>('week')
   const [choosing,showPicker]=useState(false)
+  const [showImport,setShowImport]=useState(false)
   const [revision,jump]=useState(0)
   const anchor=selected??day(now,0)
   const days=view==='day'?[anchor]:dates(weekFrom(anchor),7)
   const hasSamples=Object.keys(db.samples).length>0
   if(!db.subjects.length){
-    return <Empty title="Plan your weekly classes">
-      <p>Add your subjects first, then place classes on the week so moose knows what you are recording.</p>
-      <AddSubject/>
-    </Empty>
+    return <>
+      <Empty title="Plan your weekly classes">
+        <p>Add your subjects first, then place classes on the week so moose knows what you are recording.</p>
+        <div className="row wrap empty-actions">
+          <AddSubject/>
+          <button type="button" className="secondary import-btn" aria-label="Import from photo" title="Import from photo or .ics" onClick={()=>setShowImport(true)}>
+            <ImagePlus aria-hidden="true"/><span>Import from photo</span>
+          </button>
+        </div>
+      </Empty>
+      {showImport && <ScheduleImportSheet onClose={()=>setShowImport(false)}/>}
+    </>
   }
   function add(date:Date,start=suggestStart(db.slots,date.getDay()),end=start+60) {
     if(!db.subjects.length) return open({editSubject:''})
@@ -296,10 +306,14 @@ export function Timetable() {
         <select value={view} aria-label="Calendar view" onChange={e=>setView(e.target.value as View)}>
           <option value="week">Week</option><option value="day">Day</option><option value="agenda">Agenda</option>
         </select>
+        <button type="button" className="secondary import-btn" aria-label="Import from photo" title="Import from photo or .ics" onClick={()=>setShowImport(true)}>
+          <ImagePlus aria-hidden="true"/><span>Import from photo</span>
+        </button>
         <button className="primary add-class" aria-label="Add class" onClick={()=>add(anchor)}><Plus/><span>Add class</span></button>
       </div>
     </div>
     {choosing&&<MonthPicker selected={anchor} close={()=>showPicker(false)} pick={d=>{select(d);showPicker(false);jump(n=>n+1)}}/>}
+    {showImport&&<ScheduleImportSheet onClose={()=>setShowImport(false)}/>}
     {!db.slots.length && <div className="notice calendar-empty row between">
       <span>No weekly classes scheduled yet. Click any time slot or Add class to build your week.</span>
       <button type="button" className="text-link" onClick={()=>add(anchor)}><Plus/>Add first class</button>

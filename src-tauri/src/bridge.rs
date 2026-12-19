@@ -1,4 +1,7 @@
-use crate::storage::{Library, Result, study};
+use crate::{
+    providers::{KeyStatus, Keys, Provider},
+    storage::{Library, Result, study},
+};
 use base64::{Engine, engine::general_purpose::STANDARD as B64};
 use flate2::{Compression, read::GzDecoder, write::GzEncoder};
 use reqwest::{Client, StatusCode, Url, header::LOCATION, redirect::Policy};
@@ -9,6 +12,7 @@ use ring::{
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use std::{
+    collections::HashMap,
     io::{Read, Write},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
@@ -64,6 +68,56 @@ fn content_url(s: &str) -> Result<Url> {
     Ok(url)
 }
 
+#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct BackupSettings {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tutor_provider: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tutor_model: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub transcription_provider: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub transcription_language: Option<String>,
+}
+
+fn clean_setting(v: Option<String>) -> Option<String> {
+    v.and_then(|s| {
+        let t = s.trim();
+        if t.is_empty() || t.len() > 180 || t.chars().any(char::is_control) {
+            None
+        } else {
+            Some(t.to_owned())
+        }
+    })
+}
+
+fn sanitize_settings(s: BackupSettings) -> Option<BackupSettings> {
+    let out = BackupSettings {
+        tutor_provider: clean_setting(s.tutor_provider),
+        tutor_model: clean_setting(s.tutor_model),
+        transcription_provider: clean_setting(s.transcription_provider),
+        transcription_language: clean_setting(s.transcription_language),
+    };
+    if out.tutor_provider.is_none()
+        && out.tutor_model.is_none()
+        && out.transcription_provider.is_none()
+        && out.transcription_language.is_none()
+    {
+        None
+    } else {
+        Some(out)
+    }
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct VaultPayload {
+    pub keys: HashMap<String, String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub settings: Option<BackupSettings>,
+}
+
 #[derive(Clone)]
 struct Connection {
     url: Zeroizing<String>,
@@ -103,13 +157,13 @@ impl Connection {
         Ok(aead::LessSafeKey::new(key))
     }
     fn seal(&self, id: &str, data: &Value) -> Result<String> {
-        let raw = serde_json::to_vec(data).map_err(|_| "invalid")?;
+        let raw = Zeroizing::new(serde_json::to_vec(data).map_err(|_| "invalid")?);
         if raw.len() > MAX_PLAIN {
             return Err("large");
         }
         let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
         encoder.write_all(&raw).map_err(|_| "invalid")?;
-        let compressed = encoder.finish().map_err(|_| "invalid")?;
+        let compressed = Zeroizing::new(encoder.finish().map_err(|_| "invalid")?);
         // Use gzip whenever it shrinks the payload; gzip magic (1f 8b) never collides with JSON ('{').
         let mut bytes = if compressed.len() < raw.len() {
             compressed
@@ -124,13 +178,13 @@ impl Connection {
             .seal_in_place_append_tag(
                 aead::Nonce::assume_unique_for_key(nonce),
                 aead::Aad::from(id.as_bytes()),
-                &mut bytes,
+                &mut *bytes,
             )
             .map_err(|_| DECRYPT)?;
         Ok(B64.encode([&nonce[..], &bytes].concat()))
     }
-    fn open(&self, id: &str, blob: &str) -> Result<Value> {
-        let mut bytes = B64.decode(blob).map_err(|_| DECRYPT)?;
+    fn open(&self, id: &str, blob: &str) -> Result<(Value, Option<VaultPayload>)> {
+        let mut bytes = Zeroizing::new(B64.decode(blob).map_err(|_| DECRYPT)?);
         if !(28..=MAX + 28).contains(&bytes.len()) {
             return Err(DECRYPT);
         }
@@ -140,7 +194,7 @@ impl Connection {
             .open_in_place(nonce, aead::Aad::from(id.as_bytes()), &mut bytes[12..])
             .map_err(|_| DECRYPT)?;
         let parsed: Value = if plain.starts_with(&[0x1f, 0x8b]) {
-            let mut inflated = Vec::new();
+            let mut inflated = Zeroizing::new(Vec::new());
             GzDecoder::new(&*plain)
                 .take((MAX_PLAIN + 1) as u64)
                 .read_to_end(&mut inflated)
@@ -152,7 +206,22 @@ impl Connection {
         } else {
             serde_json::from_slice(plain).map_err(|_| "invalid")?
         };
-        study(&parsed)
+        if parsed.get("v").and_then(Value::as_u64) == Some(2) {
+            let study_val = study(parsed.get("study").ok_or("invalid")?)?;
+            let vault_payload = match parsed.get("vault") {
+                Some(v) if v.is_object() => {
+                    let mut vp: VaultPayload =
+                        serde_json::from_value(v.clone()).map_err(|_| "invalid")?;
+                    vp.settings = vp.settings.and_then(sanitize_settings);
+                    Some(vp)
+                }
+                Some(Value::Null) | None => None,
+                _ => return Err("invalid"),
+            };
+            Ok((study_val, vault_payload))
+        } else {
+            Ok((study(&parsed)?, None))
+        }
     }
     fn request(&self, rid: &str, ts: u64, op: &str, id: &str, blob: &str) -> Envelope {
         let body = json!({"v":1,"op":op,"ts":ts,"rid":rid,"id":id,"blob":blob}).to_string();
@@ -244,6 +313,39 @@ impl Connection {
     }
 }
 
+fn map_clear_error(res: Result<Cleared>) -> Result<Cleared> {
+    match res {
+        Ok(v) => Ok(v),
+        Err("auth") => Err("script_update"),
+        Err(e) => Err(e),
+    }
+}
+
+fn apply_vault_payload(keys: &Keys, payload: Option<VaultPayload>) -> Result<AppliedVault> {
+    let Some(vp) = payload else {
+        return Ok(AppliedVault {
+            keys: keys.status()?,
+            settings: None,
+            imported_keys: 0,
+        });
+    };
+    let imported_keys = vp
+        .keys
+        .keys()
+        .filter(|name| Provider::from_name(name).is_some())
+        .count();
+    let status = if vp.keys.is_empty() {
+        keys.status()?
+    } else {
+        keys.import_all(&vp.keys)?
+    };
+    Ok(AppliedVault {
+        keys: status,
+        settings: vp.settings,
+        imported_keys,
+    })
+}
+
 #[derive(Serialize, Deserialize)]
 struct Envelope {
     body: String,
@@ -268,10 +370,32 @@ pub struct Inventory {
     bytes: u64,
     count: u64,
 }
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct Cleared {
+    pub cleared: u64,
+    pub bytes: u64,
+}
 #[derive(Deserialize)]
 struct Download {
     id: String,
     blob: String,
+}
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DownloadedBackup {
+    pub study: Value,
+    pub has_vault: bool,
+    pub key_count: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub settings: Option<BackupSettings>,
+}
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppliedVault {
+    pub keys: KeyStatus,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub settings: Option<BackupSettings>,
+    pub imported_keys: usize,
 }
 #[derive(Serialize)]
 pub struct Device {
@@ -377,6 +501,25 @@ impl Vault {
     }
 }
 
+async fn resolve_backup_id(c: &Connection, id: Option<String>) -> Result<String> {
+    match id {
+        Some(s) => {
+            if !lower_hex(&s, 32) {
+                return Err("missing");
+            }
+            Ok(s)
+        }
+        None => {
+            let inv: Inventory = c.send("list", "", "").await?;
+            inv.versions
+                .into_iter()
+                .next()
+                .map(|v| v.id)
+                .ok_or("missing")
+        }
+    }
+}
+
 #[tauri::command]
 pub fn bridge_status(vault: State<'_, Vault>) -> Result<Device> {
     Ok(Device {
@@ -413,14 +556,32 @@ pub async fn bridge_list(vault: State<'_, Vault>) -> Result<Inventory> {
     vault.connected()?.send("list", "", "").await
 }
 #[tauri::command]
+pub async fn bridge_clear(vault: State<'_, Vault>) -> Result<Cleared> {
+    let c = vault.connected()?;
+    map_clear_error(c.send("clear", "", "").await)
+}
+#[tauri::command]
 pub async fn bridge_upload(
     vault: State<'_, Vault>,
     db: State<'_, Library>,
+    keys: State<'_, Keys>,
     expected: i64,
+    settings: Option<BackupSettings>,
 ) -> Result<Version> {
     let c = vault.connected()?;
     let id = hex(&random::<16>()?);
-    let blob = c.seal(&id, &db.snapshot(expected)?)?;
+    let study_val = db.snapshot(expected)?;
+    let exported_keys = keys.export_all()?;
+    let clean_settings = settings.and_then(sanitize_settings);
+    let envelope = json!({
+        "v": 2,
+        "study": study_val,
+        "vault": {
+            "keys": exported_keys,
+            "settings": clean_settings,
+        }
+    });
+    let blob = c.seal(&id, &envelope)?;
     let version: Version = c.send("put", &id, &blob).await?;
     if version.id != id || version.bytes != blob.len() as u64 {
         return Err("drive");
@@ -428,16 +589,50 @@ pub async fn bridge_upload(
     Ok(version)
 }
 #[tauri::command]
-pub async fn bridge_download(vault: State<'_, Vault>, id: String) -> Result<Value> {
-    if !lower_hex(&id, 32) {
-        return Err("missing");
-    }
+pub async fn bridge_download(
+    vault: State<'_, Vault>,
+    id: Option<String>,
+) -> Result<DownloadedBackup> {
     let c = vault.connected()?;
-    let file: Download = c.send("get", &id, "").await?;
-    if file.id != id {
+    let target_id = resolve_backup_id(&c, id).await?;
+    let file: Download = c.send("get", &target_id, "").await?;
+    if file.id != target_id {
         return Err(AUTH);
     }
-    c.open(&id, &file.blob)
+    let (study_val, vault_payload) = c.open(&target_id, &file.blob)?;
+    let (has_vault, key_count, settings) = match vault_payload {
+        Some(vp) => {
+            let kc = vp
+                .keys
+                .keys()
+                .filter(|name| Provider::from_name(name).is_some())
+                .count();
+            let has = kc > 0 || vp.settings.is_some();
+            (has, kc, vp.settings)
+        }
+        None => (false, 0, None),
+    };
+    Ok(DownloadedBackup {
+        study: study_val,
+        has_vault,
+        key_count,
+        settings,
+    })
+}
+#[tauri::command]
+pub async fn bridge_apply_vault(
+    vault: State<'_, Vault>,
+    keys: State<'_, Keys>,
+    id: Option<String>,
+) -> Result<AppliedVault> {
+    let c = vault.connected()?;
+    let target_id = resolve_backup_id(&c, id).await?;
+    let file: Download = c.send("get", &target_id, "").await?;
+    if file.id != target_id {
+        return Err(AUTH);
+    }
+    let (_, vault_payload) = c.open(&target_id, &file.blob)?;
+    apply_vault_payload(&keys, vault_payload)
 }
 
 #[cfg(test)]
@@ -502,12 +697,62 @@ mod tests {
         assert_eq!(c.seal("id", &json!(incompressible)), Err("large"));
     }
     #[test]
+    fn v2_vault_envelope_roundtrips_and_applies_keys_without_leaking_secrets() {
+        let c = Connection::new(URL.into(), bridge_generate().unwrap().pairing).unwrap();
+        let mut key_map: HashMap<String, String> = HashMap::new();
+        key_map.insert("openrouter".into(), "sk-or-secret-123456".into());
+        key_map.insert("google".into(), "AIza-secret-987654".into());
+        let settings = BackupSettings {
+            tutor_provider: Some("google".into()),
+            tutor_model: Some("gemini-2.5-flash".into()),
+            transcription_provider: Some("deepgram".into()),
+            transcription_language: Some("pt-BR".into()),
+        };
+        let v2 = json!({
+            "v": 2,
+            "study": data(),
+            "vault": {
+                "keys": key_map,
+                "settings": settings,
+            }
+        });
+        let blob = c.seal("v2-id", &v2).unwrap();
+        let (opened_study, opened_vault) = c.open("v2-id", &blob).unwrap();
+        assert_eq!(opened_study, data());
+        let vp = opened_vault.expect("v2 backup should contain vault");
+        assert_eq!(vp.keys.len(), 2);
+        assert_eq!(vp.settings.as_ref(), Some(&settings));
+
+        // Applying vault writes keys directly into Keys and never returns plaintext.
+        let target_keys = Keys::default();
+        let applied = apply_vault_payload(&target_keys, Some(vp)).unwrap();
+        assert_eq!(applied.imported_keys, 2);
+        assert!(applied.keys.openrouter);
+        assert!(applied.keys.google);
+        assert!(!applied.keys.openai);
+        let serialized = serde_json::to_string(&applied).unwrap();
+        assert!(!serialized.contains("sk-or-secret"));
+        assert!(!serialized.contains("AIza-secret"));
+        assert_eq!(
+            target_keys.require(Provider::OpenRouter).unwrap().as_str(),
+            "sk-or-secret-123456"
+        );
+        assert_eq!(
+            target_keys.require(Provider::Google).unwrap().as_str(),
+            "AIza-secret-987654"
+        );
+
+        // Old script rejecting clear with "auth" maps cleanly to "script_update".
+        assert_eq!(map_clear_error(Err("auth")), Err("script_update"));
+        assert_eq!(map_clear_error(Err("network")), Err("network"));
+    }
+    #[test]
     fn compressed_backups_expand_capacity_restore_legacy_and_reject_zip_bombs() {
         let pair = bridge_generate().unwrap();
         let c = Connection::new(URL.into(), pair.pairing).unwrap();
         let key = c.encryption().unwrap();
 
-        // 1. Legacy uncompressed backup still opens cleanly.
+        // 1. Legacy uncompressed v1 backup still opens cleanly with vault == None.
         let mut legacy_bytes = serde_json::to_vec(&data()).unwrap();
         let nonce = random::<12>().unwrap();
         key.seal_in_place_append_tag(
@@ -517,7 +762,9 @@ mod tests {
         )
         .unwrap();
         let legacy_blob = B64.encode([&nonce[..], &legacy_bytes].concat());
-        assert_eq!(c.open("legacy-id", &legacy_blob).unwrap(), data());
+        let (legacy_study, legacy_vault) = c.open("legacy-id", &legacy_blob).unwrap();
+        assert_eq!(legacy_study, data());
+        assert!(legacy_vault.is_none());
 
         // 2. >2.5 MiB realistic transcript payload compresses below 2 MiB and round-trips through Apps Script.
         let mut big = data();
@@ -568,7 +815,7 @@ mod tests {
         let downloaded: Download = c
             .verify(&rids[1], &serde_json::to_vec(&replies[1]).unwrap())
             .unwrap();
-        assert_eq!(c.open(&downloaded.id, &downloaded.blob).unwrap(), big);
+        assert_eq!(c.open(&downloaded.id, &downloaded.blob).unwrap().0, big);
 
         // 3. Zip-bomb (>16 MiB inflated) is rejected.
         let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
@@ -585,7 +832,7 @@ mod tests {
             )
             .unwrap();
         let bomb_blob = B64.encode([&bomb_nonce[..], &bomb].concat());
-        assert_eq!(c.open("bomb-id", &bomb_blob), Err("invalid"));
+        assert_eq!(c.open("bomb-id", &bomb_blob).err(), Some("invalid"));
     }
     #[test]
     fn native_to_real_script_and_back_using_fake_drive() {
@@ -594,7 +841,7 @@ mod tests {
         assert_eq!(c.signing(), pair.signing);
         let id = hex(&random::<16>().unwrap());
         let old = c.seal(&id, &data()).unwrap();
-        assert_eq!(c.open(&id, &old).unwrap(), data());
+        assert_eq!(c.open(&id, &old).unwrap().0, data());
         let mut real = data();
         real["lectures"] = json!([{"id":"lecture","sourceKind":"youtube","sourceUrl":"https://www.youtube.com/watch?v=abcdEF12_-3","transcriptSource":"youtube_captions","language":"en"}]);
         real["transcripts"] = json!({"lecture":[{"lectureId":"lecture","text":"Aula"}]});
@@ -603,10 +850,13 @@ mod tests {
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_millis() as u64;
-        let rids: [String; 3] = std::array::from_fn(|_| hex(&random::<16>().unwrap()));
+        let rids: [String; 5] = std::array::from_fn(|_| hex(&random::<16>().unwrap()));
         let req = json!({"key":pair.signing,"requests":[
-            c.request(&rids[0],ts,"put",&id,&blob),c.request(&rids[1],ts,"list","",""),
-            c.request(&rids[2],ts,"get",&id,"")
+            c.request(&rids[0],ts,"put",&id,&blob),
+            c.request(&rids[1],ts,"list","",""),
+            c.request(&rids[2],ts,"get",&id,""),
+            c.request(&rids[3],ts,"clear","",""),
+            c.request(&rids[4],ts,"list","","")
         ]});
         let mut task = Command::new("node")
             .arg(concat!(
@@ -629,7 +879,11 @@ mod tests {
         assert_eq!(c.verify::<Version>(&rids[0], &raw(0)).unwrap().id, id);
         assert_eq!(c.verify::<Inventory>(&rids[1], &raw(1)).unwrap().count, 1);
         let downloaded: Download = c.verify(&rids[2], &raw(2)).unwrap();
-        assert_eq!(c.open(&downloaded.id, &downloaded.blob).unwrap(), real);
+        assert_eq!(c.open(&downloaded.id, &downloaded.blob).unwrap().0, real);
+        let cleared: Cleared = c.verify(&rids[3], &raw(3)).unwrap();
+        assert_eq!(cleared.cleared, 1);
+        assert_eq!(cleared.bytes, blob.len() as u64);
+        assert_eq!(c.verify::<Inventory>(&rids[4], &raw(4)).unwrap().count, 0);
         assert!(c.verify::<Download>(&rids[1], &raw(2)).is_err());
         let mut tampered = replies[2].clone();
         tampered["body"] = json!("{}");

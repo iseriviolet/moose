@@ -601,13 +601,16 @@
     display: none;
   }
   .tabs {
-    gap: 14px;
+    gap: 4px;
   }
   .tabs button {
     font-size: 14px;
+    padding: 0 8px;
   }
   .tabs button[aria-pressed='true']:after {
     bottom: -11px;
+    left: 8px;
+    right: 8px;
   }
   .expanded {
     align-items: flex-start;
@@ -887,7 +890,7 @@
     max-width: 50%;
   }
   .demo-info {
-    padding-inline: 0;
+    padding-inline: 5px;
   }
   .record-actions button:not(.demo-info) {
     padding: 0 9px;

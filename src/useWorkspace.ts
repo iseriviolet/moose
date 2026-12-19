@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { isTauri } from '@tauri-apps/api/core'
 import { getCurrentWindow } from '@tauri-apps/api/window'
-import type { AppCapabilities, KeyStatus, Provider, RecordingStatus, Subject } from './contract'
+import type { AppCapabilities, AppSettings, BackupSettings, KeyStatus, Provider, RecordingStatus, Subject } from './contract'
 import { desktopLibrary, finishSession, optionsFor, recoverSession, withTranscript } from './desktop'
-import { defaultLanguage, startSession, type Library } from './model'
-import { appCapabilities, defaultCapabilities, library, problem, providerKeys, recorder, type Study } from './native'
+import { defaultAiProvider, defaultLanguage, defaultModel, startSession, type Library } from './model'
+import { appCapabilities, bridge, defaultCapabilities, library, problem, providerKeys, recorder, type Study } from './native'
 import { saveImport, type PendingImport } from './imports'
 import {
   applyAndroidMarkers,
@@ -17,6 +17,30 @@ import {
 type Update = (prev:Library) => Library
 type Reports = Record<string, RecordingStatus>
 type Controls = 'pause' | 'resume' | 'finish' | 'discard'
+
+function backupSettingsFor(s: AppSettings): BackupSettings {
+  return {
+    tutorProvider: s.tutorProvider || defaultAiProvider,
+    tutorModel: s.tutorModel || defaultModel,
+    transcriptionProvider: s.transcriptionProvider,
+    transcriptionLanguage: s.transcriptionLanguage || defaultLanguage,
+  }
+}
+
+function mergeRestoredSettings(
+  prev: AppSettings,
+  incoming?: BackupSettings,
+  syncMeta?: { id: string; at: string },
+): AppSettings {
+  return {
+    ...prev,
+    ...(incoming?.tutorProvider ? { tutorProvider: incoming.tutorProvider } : {}),
+    ...(incoming?.tutorModel ? { tutorModel: incoming.tutorModel } : {}),
+    ...(incoming?.transcriptionProvider ? { transcriptionProvider: incoming.transcriptionProvider } : {}),
+    ...(incoming?.transcriptionLanguage ? { transcriptionLanguage: incoming.transcriptionLanguage } : {}),
+    ...(syncMeta ? { lastSyncedBackupId: syncMeta.id, lastSyncedBackupAt: syncMeta.at } : {}),
+  }
+}
 
 // There is one owner of recorder events even while reading a different lecture.
 // Only explicit study edits, session checkpoints and completed text reach SQLite.
@@ -32,6 +56,10 @@ export function useWorkspace(initial: Library) {
   const [issue, fail] = useState('')
   const [keys, setKeys] = useState<KeyStatus>()
   const [caps, setCaps] = useState<AppCapabilities>(defaultCapabilities)
+  const capsRef = useRef<AppCapabilities>(defaultCapabilities)
+  const [autoSyncing, setAutoSyncing] = useState(false)
+  const [autoSyncMessage, setAutoSyncMessage] = useState('')
+  const androidAutoSynced = useRef(false)
   const [keyError, keyIssue] = useState('')
   const [keyBusy, testing] = useState<Provider|'status'|null>('status')
   const [reports, display] = useState<Reports>({})
@@ -280,6 +308,19 @@ export function useWorkspace(initial: Library) {
         preview('')
         await write(next)
         await refreshText(id)
+        if (isTauri() && capsRef.current.platform === 'android' && current().settings.autoBackup) {
+          void (async () => {
+            try {
+              const status = await bridge.status()
+              if (!status.paired) return
+              const file = await library.backup(backupSettingsFor(current().settings))
+              change(d => ({
+                ...d,
+                settings: { ...d.settings, lastSyncedBackupId: file.id, lastSyncedBackupAt: file.created },
+              }))
+            } catch { /* Best-effort background auto-backup on Android */ }
+          })()
+        }
       } else if(action==='pause') {
         flushAndroidMarkers()
         const status=await recorder.pause(id)
@@ -343,7 +384,53 @@ export function useWorkspace(initial: Library) {
     void write(current()).catch(()=>{})
     checkKeys()
     if (isTauri()) {
-      void appCapabilities().then(c => { if (active) setCaps(c) }).catch(() => {})
+      void appCapabilities().then(c => {
+        if (!active) return
+        capsRef.current = c
+        setCaps(c)
+        if (c.platform === 'android' && !androidAutoSynced.current) {
+          androidAutoSynced.current = true
+          void (async () => {
+            if (!current().settings.autoBackup || current().session) return
+            try {
+              const dev = await bridge.status()
+              if (!active || !dev.paired) return
+              setAutoSyncing(true)
+              setAutoSyncMessage('Checking for newer backup…')
+              const inv = await bridge.list()
+              if (!active) return
+              const newest = inv.versions[0]
+              const { lastSyncedBackupId, lastSyncedBackupAt } = current().settings
+              const isNewer = !!newest &&
+                newest.id !== lastSyncedBackupId &&
+                (!lastSyncedBackupAt || newest.created > lastSyncedBackupAt)
+              if (isNewer) {
+                setAutoSyncMessage('Downloading latest backup…')
+                const prev = await library.preview(newest.id)
+                if (!active) return
+                await replace(d => library.restore({ ...d, useClock: true }, prev.data))
+                const applied = await bridge.applyVault(newest.id).catch(() => null)
+                const mergedSettings = mergeRestoredSettings(
+                  current().settings,
+                  applied?.settings ?? prev.settings,
+                  { id: newest.id, at: newest.created },
+                )
+                const updated = { ...current(), settings: mergedSettings }
+                apply(updated)
+                await write(updated).catch(() => {})
+                checkKeys()
+              }
+            } catch {
+              // Never trap the user on launch if offline or Drive is unreachable.
+            } finally {
+              if (active) {
+                setAutoSyncing(false)
+                setAutoSyncMessage('')
+              }
+            }
+          })()
+        }
+      }).catch(() => {})
     }
     void recorder.onProgress(s=>{if(active)progress(s)}).then(unlisten=>{
       if(!active) return unlisten()
@@ -364,8 +451,29 @@ export function useWorkspace(initial: Library) {
           document.querySelector<HTMLElement>('#saved-pairing')?.focus()
           return
         }
-        try {await library.save(current())}
-        catch(e) { saved(problem(e)) }
+        try { await library.save(current()) }
+        catch (e) { saved(problem(e)) }
+        if (current().settings.autoBackup && !current().session && !importing.current && capsRef.current.platform !== 'android') {
+          try {
+            const timeout = new Promise<void>(resolve => setTimeout(resolve, 12000))
+            await Promise.race([
+              (async () => {
+                const dev = await bridge.status()
+                if (!dev.paired) return
+                const file = await library.backup(backupSettingsFor(current().settings))
+                const updated = {
+                  ...current(),
+                  settings: { ...current().settings, lastSyncedBackupId: file.id, lastSyncedBackupAt: file.created },
+                }
+                apply(updated)
+                await library.save(updated)
+              })(),
+              timeout,
+            ])
+          } catch {
+            // Never block window close if offline or backup fails.
+          }
+        }
       }).then(fn=>{if(active) close=fn; else fn()}).catch(()=>{})
     }
     return ()=>{active=false;generation.current++;window.removeEventListener('moose:android-markers',onAndroidMarkers);document.removeEventListener('visibilitychange',onVisibility);stop?.();close?.()}
@@ -373,7 +481,7 @@ export function useWorkspace(initial: Library) {
   const orphans=Object.values(reports).filter(r=>r.state!=='finished' &&
     r.lectureId!==db.session?.lecture.id && !db.lectures.some(l=>l.id===r.lectureId))
   return {db,change,current,saveStatus,locked,revision,generation,issue,fail,restore,deleteLecture,hasCode,importing,insertImport,
-    caps,keys,keyError,keyBusy,checkKeys,updateKeys,
+    caps,keys,keyError,keyBusy,checkKeys,updateKeys,autoSyncing,autoSyncMessage,
     capture:{reports,ready,recovery,recordError,command,draft,orphans,scan,start,manage,retry,recover,discardOrphan,refreshText}}
 }
 export type Workspace = ReturnType<typeof useWorkspace>

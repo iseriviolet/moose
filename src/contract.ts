@@ -1,9 +1,10 @@
 import type { WoodlandScene } from './scenes'
 
-export type ThemeMode = 'dark' | 'light';
+export type ThemeMode = 'dark' | 'light' | 'nord' | 'gruvbox' | 'everforest' | 'mist';
 export type MarkerKind = 'confused' | 'exam_hint' | 'key_concept';
 export type LectureStatus = 'recording' | 'queued_sync' | 'queued_transcribe' | 'ready';
 export type TranscriptionProvider = 'deepgram' | 'groq' | 'local_desktop' | 'openai';
+export type AiProvider = 'openrouter' | 'google' | 'openai' | 'anthropic' | 'groq';
 
 export interface Subject {
   id: string;
@@ -44,6 +45,7 @@ export interface Lecture {
   briefBullets: string[];
   topicTags: string[];
   markerCount: { confused: number; exam_hint: number; key_concept: number };
+  visuals?: ChatVisual[];
 }
 
 export interface TranscriptSegment {
@@ -111,11 +113,22 @@ export interface SyncStatus {
   driveBudgetBytes: number; // default 300 * 1024^3
 }
 
+export interface BackupSettings {
+  tutorProvider?: AiProvider;
+  tutorModel?: string;
+  transcriptionProvider?: TranscriptionProvider;
+  transcriptionLanguage?: string;
+}
+
 export interface AppSettings {
+  tutorProvider?: AiProvider;
   tutorModel?: string;
   transcriptionLanguage?: string;
   theme: ThemeMode;
   transcriptionProvider: TranscriptionProvider;
+  autoBackup?: boolean;
+  lastSyncedBackupId?: string;
+  lastSyncedBackupAt?: string;
   openaiKeyConfigured: boolean;
   groqKeyConfigured: boolean;
   googleDriveConnected: boolean;
@@ -123,8 +136,16 @@ export interface AppSettings {
   estimatedMonthlyUsd: number;
 }
 
-export type Provider = 'deepgram' | 'openrouter'
-export interface KeyStatus { deepgram: boolean; openrouter: boolean; persistent: boolean }
+export type Provider = 'deepgram' | AiProvider
+export interface KeyStatus {
+  deepgram: boolean
+  openrouter: boolean
+  google: boolean
+  openai: boolean
+  anthropic: boolean
+  groq: boolean
+  persistent: boolean
+}
 export interface RecordingOptions {
   lectureId: string
   language?: string
@@ -167,6 +188,7 @@ export interface RecordingStatus {
 export interface Transcription { status: RecordingStatus; segments: TranscriptSegment[] }
 export interface TutorRequest {
   question: string
+  provider?: AiProvider
   model?: string
   lectureId?: string
   subjectId?: string
@@ -185,7 +207,42 @@ export type TutorAnswer = Pick<ChatMessage, 'contentMd' | 'citations'> & {
   steps?: string[]
 }
 export type LectureBrief = Pick<Lecture, 'title' | 'topicTags' | 'briefBullets'> & {
-  source: 'local' | 'openrouter'
+  source: 'local' | AiProvider
+}
+export interface ParsedScheduleSubject {
+  name: string
+  shortCode: string
+  language?: string
+}
+export interface ParsedScheduleSlot {
+  subjectName: string
+  weekday: number
+  startTime: string
+  endTime: string
+  room?: string
+}
+export interface ParsedSchedule {
+  subjects: ParsedScheduleSubject[]
+  slots: ParsedScheduleSlot[]
+}
+export interface SchedulePhotoRequest {
+  imageBase64: string
+  mimeType: string
+  provider?: AiProvider
+  model?: string
+}
+export interface WhiteboardVisualRequest {
+  lectureId: string
+  imageBase64: string
+  mimeType: string
+  timestampSec?: number
+  provider?: AiProvider
+  model?: string
+}
+export interface WhiteboardVisualResult {
+  title: string
+  summaryMd: string
+  visuals: ChatVisual[]
 }
 export interface AppCapabilities {
   platform: 'windows' | 'linux' | 'android' | 'other'

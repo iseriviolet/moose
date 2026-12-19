@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowLeft,
   BookOpen,
+  Camera,
   ChartSpline,
   Check,
   ChevronDown,
@@ -37,13 +38,22 @@ import {
   transcript,
   type Library,
 } from './model'
-import type { ChatVisual, Lecture, LectureBrief, Marker, MarkerKind, TranscriptSegment } from './contract'
+import type { AiProvider, ChatVisual, Lecture, LectureBrief, Marker, MarkerKind, TranscriptSegment } from './contract'
 import { library, problem as describeError, recorder } from './native'
 import { Circle, go, IconButton, Label, SourceInfo, useStore } from './shared'
 import { editTranscriptSegment, markPlayback } from './desktop'
 import { audioFilename, youtubeLink } from './imports'
 import { SafeInlineMath } from './markdown'
 import { QuickPlot, VisualStudio } from './visuals'
+import { WhiteboardSheet } from './WhiteboardSheet'
+
+const PROVIDER_LABELS: Record<AiProvider, string> = {
+  openrouter: 'OpenRouter',
+  google: 'Google Gemini',
+  openai: 'OpenAI',
+  anthropic: 'Anthropic',
+  groq: 'Groq',
+}
 
 const YT_ID_RE =
   /^https:\/\/(?:(?:(?:www|m)\.)?youtube\.com\/(?:watch\?v=|shorts\/|embed\/|live\/)|youtu\.be\/)([a-zA-Z0-9_-]{11})$/
@@ -78,6 +88,16 @@ export function lectureVisualEntriesFor(db: Library, lectureId: string): Lecture
   const threadIds = new Set(db.threads.filter((t) => t.lectureId === lectureId).map((t) => t.id))
   const seen = new Set<string>()
   const out: LectureVisualEntry[] = []
+  const lecture = db.lectures.find((item) => item.id === lectureId)
+  if (lecture?.visuals?.length) {
+    for (let j = 0; j < lecture.visuals.length; j++) {
+      const v = lecture.visuals[j]
+      const dedupeKey = `${v.kind}|${v.title}|${v.spec}`
+      if (seen.has(dedupeKey)) continue
+      seen.add(dedupeKey)
+      out.push({ key: `${lectureId}:lecture:${j}:${v.id}`, messageId: 'lecture', visual: v })
+    }
+  }
   for (let i = db.messages.length - 1; i >= 0; i--) {
     const m = db.messages[i]
     if (!m.visuals.length) continue
@@ -170,7 +190,7 @@ export function Reader() {
 
   const lectureVisualEntries = useMemo(
     () => lectureVisualEntriesFor(db, l.id),
-    [db.threads, db.messages, l.id],
+    [db.threads, db.messages, l.id, l.visuals],
   )
   const lectureVisuals = useMemo(
     () => lectureVisualEntries.map((entry) => entry.visual),
@@ -223,6 +243,7 @@ export function Reader() {
   // Delete confirmation state
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [deleting, setDeleting] = useState(false)
+  const [showWhiteboard, setShowWhiteboard] = useState(false)
 
   // Inline transcript editing state
   const [editingSegId, setEditingSegId] = useState('')
@@ -595,8 +616,9 @@ export function Reader() {
     setBriefError('')
     try {
       await library.save(current())
+      const provider: AiProvider | undefined = localOnly ? undefined : db.settings.tutorProvider || 'openrouter'
       const model = localOnly ? undefined : db.settings.tutorModel || defaultModel
-      const result = await library.brief(l.id, model, localOnly)
+      const result = await library.brief(l.id, model, localOnly, provider)
       if (gen !== generation.current) return
       setBriefDraft(result)
       setDraftTitle(result.title)
@@ -1120,7 +1142,10 @@ export function Reader() {
             {briefDraft ? (
               <div className="brief-review form">
                 <span className="fine green">
-                  Draft ready · {briefDraft.source === 'openrouter' ? 'OpenRouter' : 'Local excerpts'}
+                  Draft ready ·{' '}
+                  {briefDraft.source === 'local'
+                    ? 'Local excerpts'
+                    : (PROVIDER_LABELS[briefDraft.source as AiProvider] ?? briefDraft.source)}
                 </span>
                 <label>
                   Title
@@ -1212,6 +1237,15 @@ export function Reader() {
               <ChevronDown />
             </summary>
             <div className="reader-visuals-body">
+              <button
+                type="button"
+                className="secondary whiteboard-btn"
+                disabled={locked}
+                onClick={() => setShowWhiteboard(true)}
+              >
+                <Camera aria-hidden="true" />
+                Whiteboard → visual
+              </button>
               {lectureVisuals.length > 0 && (
                 <div className="row wrap visual-tabs" role="group" aria-label="Reader visuals mode">
                   <button
@@ -1298,6 +1332,14 @@ export function Reader() {
           </div>
         </aside>
       </div>
+      {showWhiteboard && (
+        <WhiteboardSheet
+          lectureId={l.id}
+          lectureTitle={l.title}
+          timestampSec={time}
+          onClose={() => setShowWhiteboard(false)}
+        />
+      )}
     </article>
   )
 }

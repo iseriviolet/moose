@@ -170,14 +170,15 @@ details[open] > summary svg:last-child {
 .filters button {
   background: var(--surface);
   color: var(--foreground-secondary);
-  display: flex;
+  display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
-  padding: 7px 11px;
+  padding: 7px 12px;
   border: 1px solid var(--border);
   border-radius: 999px;
   font-size: 13px;
-  min-height: 37px;
+  min-height: 36px;
 }
 .filters .symbol,
 .stamp .symbol {
@@ -198,6 +199,8 @@ details[open] > summary svg:last-child {
 }
 .filters button:hover {
   border-color: var(--line);
+  background: var(--surface-hover);
+  color: var(--foreground);
 }
 .segment {
   border-left: 3px solid transparent;
@@ -233,8 +236,10 @@ details[open] > summary svg:last-child {
   width: 34px;
   height: 34px;
   margin: 10px 8px 0 0;
+  border-radius: 8px;
+  flex-shrink: 0;
   opacity: 0.35;
-  transition: opacity 0.15s ease;
+  transition: opacity 0.15s ease, background-color 0.15s ease, color 0.15s ease;
 }
 .segment-edit svg {
   width: 15px;
@@ -260,7 +265,12 @@ details[open] > summary svg:last-child {
   font-variant-numeric: tabular-nums;
   color: var(--accent-text);
   text-align: left;
-  padding: 0;
+  padding: 0 5px;
+  margin-left: -5px;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
 }
 .segment-editor-time:hover {
   text-decoration: underline;

@@ -72,7 +72,7 @@ const bundle = `<!doctype html>
 const css = [
   fonts,
   katexCss,
-  ...['moose', 'study', 'responsive', 'calendar', 'drive', 'import', 'visuals'].map((name) => read('src/' + name + '.css')),
+  ...['moose', 'themes', 'study', 'responsive', 'calendar', 'drive', 'import', 'visuals'].map((name) => read('src/' + name + '.css')),
 ].join('\n')
 mkdirSync('dist', { recursive: true })
 writeFileSync('dist/index.html', bundle)

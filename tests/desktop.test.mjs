@@ -29,7 +29,9 @@ async function loadUiHarness() {
         export { Settings } from './src/Settings.tsx'
         export { SubjectEditor } from './src/Shelf.tsx'
         export { nextScene, woodlandScenes } from './src/scenes.ts'
-        export { PairingSetup } from './src/DrivePanel.tsx'
+        export { PairingSetup, DrivePanel } from './src/DrivePanel.tsx'
+        export { parseIcsSchedule } from './src/ScheduleImportSheet.tsx'
+        export { TodayMark } from './src/woodcut.tsx'
       `,
       resolveDir: process.cwd(),
       loader: 'tsx',
@@ -53,12 +55,13 @@ const native = await load('src/native.ts')
 const md = await load('src/markdown.tsx')
 const ui = await loadUiHarness()
 
-test('desktopLibrary migrates old demo settings to device clock, Deepgram pt-BR and OpenRouter free', () => {
+test('desktopLibrary migrates old demo settings to device clock, Deepgram pt-BR and DeepSeek v4.1 Flash', () => {
   const old = model.seed()
   old.useClock = false
   old.settings.transcriptionProvider = 'groq'
   old.settings.transcriptionLanguage = undefined
   old.settings.tutorModel = undefined
+  old.settings.tutorProvider = undefined
   old.settings.openaiKeyConfigured = true
   old.settings.groqKeyConfigured = true
 
@@ -66,9 +69,18 @@ test('desktopLibrary migrates old demo settings to device clock, Deepgram pt-BR 
   assert.equal(migrated.useClock, true)
   assert.equal(migrated.settings.transcriptionProvider, 'deepgram')
   assert.equal(migrated.settings.transcriptionLanguage, 'pt-BR')
-  assert.equal(migrated.settings.tutorModel, 'openrouter/free')
+  assert.equal(migrated.settings.tutorProvider, 'openrouter')
+  assert.equal(migrated.settings.tutorModel, 'deepseek/deepseek-v4.1-flash-1214')
   assert.equal(migrated.settings.openaiKeyConfigured, false)
   assert.equal(migrated.settings.groqKeyConfigured, false)
+
+  // Legacy openrouter/free migrates to deepseek/deepseek-v4.1-flash-1214, while custom models stay intact
+  const legacyFree = { ...old, settings: { ...old.settings, tutorModel: 'openrouter/free' } }
+  assert.equal(desktop.desktopLibrary(legacyFree).settings.tutorModel, 'deepseek/deepseek-v4.1-flash-1214')
+
+  const customModel = { ...old, settings: { ...old.settings, tutorProvider: 'anthropic', tutorModel: 'claude-sonnet-4-20250514' } }
+  assert.equal(desktop.desktopLibrary(customModel).settings.tutorProvider, 'anthropic')
+  assert.equal(desktop.desktopLibrary(customModel).settings.tutorModel, 'claude-sonnet-4-20250514')
 
   old.settings.transcriptionProvider = 'local_desktop'
   assert.equal(desktop.desktopLibrary(old).settings.transcriptionProvider, 'local_desktop')
@@ -235,11 +247,11 @@ function mockStore(db, overrides = {}) {
     restore: async () => {},
     deleteLecture: async () => {},
     hasCode: { current: false },
-    keys: { deepgram: true, openrouter: true, persistent: true },
+    keys: { deepgram: true, openrouter: true, google: false, openai: false, anthropic: false, groq: false, persistent: true },
     keyError: '',
     keyBusy: null,
     checkKeys: () => {},
-    updateKeys: async () => ({ deepgram: true, openrouter: true, persistent: true }),
+    updateKeys: async () => ({ deepgram: true, openrouter: true, google: false, openai: false, anthropic: false, groq: false, persistent: true }),
     now: new Date(),
     page: { view: 'today', id: '', at: 0, key: '0' },
     modal: null,
@@ -640,4 +652,147 @@ test('editTranscriptSegment persists inline edits, validates segments, and survi
   const sampleSeg = model.transcript(db, sampleId)[0]
   const sampleEdited = desktop.editTranscriptSegment(db, sampleId, sampleSeg.id, 'Corrected sample line.')
   assert.equal(model.transcript(sampleEdited, sampleId)[0].text, 'Corrected sample line.')
+})
+
+test('themes, Settings Preferences/API keys/Backups, Auto backup, and Danger Zone render cleanly', async () => {
+  const db = model.seed()
+  const themeIds = model.THEMES.map((t) => t.id)
+  assert.deepEqual(themeIds, ['dark', 'light', 'nord', 'gruvbox', 'everforest', 'mist'])
+
+  // library.load() accepts all 6 themes and rejects unknown themes
+  for (const theme of themeIds) {
+    const body = JSON.stringify({ ...db, settings: { ...db.settings, theme } })
+    const loader = native.createLibrary(async () => ({ revision: 1, body, canUndo: false }))
+    const loaded = await loader.load()
+    assert.equal(loaded.settings.theme, theme)
+  }
+  const badLoader = native.createLibrary(async () => ({
+    revision: 1,
+    body: JSON.stringify({ ...db, settings: { ...db.settings, theme: 'neon' } }),
+    canUndo: false,
+  }))
+  await assert.rejects(() => badLoader.load(), (e) => e === 'invalid')
+
+  const multiKeys = {
+    deepgram: true,
+    openrouter: true,
+    google: true,
+    openai: false,
+    anthropic: true,
+    groq: false,
+    persistent: true,
+  }
+  const render = (component, overrides = {}) =>
+    ui.renderToStaticMarkup(
+      ui.createElement(
+        ui.Context.Provider,
+        { value: mockStore(db, overrides) },
+        ui.createElement(component),
+      ),
+    )
+
+  // Preferences: all 6 theme cards, provider + single model dropdown with DeepSeek v4.1 Flash, no Reset/Start fresh here
+  const prefsHtml = render(ui.Settings, { modal: 'settings', keys: multiKeys })
+  for (const t of model.THEMES) {
+    assert.match(prefsHtml, new RegExp(t.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
+  }
+  assert.match(prefsHtml, /DeepSeek V4\.1 Flash/)
+  assert.match(prefsHtml, /Custom model ID…/)
+  assert.doesNotMatch(prefsHtml, /Start fresh/)
+
+  // API keys: single Provider dropdown + status pills for configured providers
+  const keysHtml = render(ui.Settings, { modal: 'keys', keys: multiKeys })
+  assert.match(keysHtml, /class="provider-pills"/)
+  assert.match(keysHtml, /provider-pill configured/)
+  assert.match(keysHtml, /Google AI Studio/)
+  assert.match(keysHtml, /Anthropic/)
+  assert.match(keysHtml, /AES-256-GCM encrypted Drive backups/)
+
+  // Backups: Auto backup toggle + Danger zone with Start fresh
+  const syncHtml = render(ui.Settings, { modal: 'sync', keys: multiKeys })
+  assert.match(syncHtml, /class="auto-backup-card"/)
+  assert.match(syncHtml, /Auto backup/)
+  assert.match(syncHtml, /class="danger-zone"/)
+  assert.match(syncHtml, /Start fresh \(clear sample classes\)/)
+
+  // script_update error maps cleanly
+  assert.match(native.problem('script_update'), /Update your Google Apps Script \(Code\.gs\)/)
+})
+
+test('importScheduleBatch, parseIcsSchedule, saveLectureVisuals, and replaceLastAssistantAnswer work end-to-end', () => {
+  const db = model.seed()
+
+  // ICS parsing + batch import
+  const ics = [
+    'BEGIN:VCALENDAR',
+    'BEGIN:VEVENT',
+    'SUMMARY:Linear Algebra',
+    'LOCATION:Room C-102',
+    'DTSTART:20260907T140000',
+    'DTEND:20260907T153000',
+    'RRULE:FREQ=WEEKLY;BYDAY=MO,WE',
+    'END:VEVENT',
+    'END:VCALENDAR',
+  ].join('\r\n')
+  const parsed = ui.parseIcsSchedule(ics)
+  assert.equal(parsed.subjects.length, 1)
+  assert.equal(parsed.subjects[0].name, 'Linear Algebra')
+  assert.equal(parsed.slots.length, 2)
+  assert.deepEqual(parsed.slots.map((s) => s.weekday), [1, 3])
+
+  // Include one conflicting slot overlapping existing db.slots[0]
+  const clash = db.slots[0]
+  const existingSubj = db.subjects.find((s) => s.id === clash.subjectId)
+  const batchRes = desktop.importScheduleBatch(db, {
+    subjects: parsed.subjects,
+    slots: [
+      ...parsed.slots,
+      { subjectName: existingSubj.name, weekday: clash.weekday, startTime: clash.startTime, endTime: clash.endTime },
+    ],
+  })
+  assert.equal(batchRes.addedSubjects, 1)
+  assert.equal(batchRes.addedSlots, 2)
+  assert.equal(batchRes.skippedConflicts, 1)
+  assert.doesNotThrow(() => native.checkedStudy(batchRes.db))
+
+  // saveLectureVisuals dedupes, appends brief bullet, and passes checkedStudy
+  const lecId = db.lectures[0].id
+  const vis = {
+    id: 'wb-1',
+    kind: 'plot2d',
+    title: 'Board parabola',
+    spec: JSON.stringify({ xRange: [-2, 2], yRange: [0, 4], curves: [{ expr: 'x^2', label: 'f(x)', color: 'moss' }] }),
+  }
+  const withVis = desktop.saveLectureVisuals(db, lecId, [vis, vis], 'Vertex at $(0, 0)$')
+  const updatedLec = withVis.lectures.find((l) => l.id === lecId)
+  assert.equal(updatedLec.visuals.length, 1)
+  assert.ok(updatedLec.briefBullets.includes('Vertex at $(0, 0)$'))
+  assert.doesNotThrow(() => native.checkedStudy(withVis))
+
+  // replaceLastAssistantAnswer replaces assistant reply in place without duplicating user bubble
+  const tid = 'retry-thread'
+  const asked = desktop.appendAnswer(db, { subjectId: 'calc' }, tid, 'Explain limits', {
+    contentMd: 'First draft answer.',
+    citations: [],
+  })
+  const userMsg = asked.messages.find((m) => m.threadId === tid && m.role === 'user')
+  const retried = desktop.replaceLastAssistantAnswer(asked, tid, userMsg.id, {
+    contentMd: 'Improved retry answer.',
+    citations: [],
+  })
+  const threadMsgs = retried.messages.filter((m) => m.threadId === tid)
+  assert.equal(threadMsgs.length, 2)
+  assert.equal(threadMsgs[0].id, userMsg.id)
+  assert.equal(threadMsgs[1].contentMd, 'Improved retry answer.')
+})
+
+test('TodayMark renders a custom SVG icon and main.tsx removes header light-mode toggle', async () => {
+  const { readFileSync } = await import('node:fs')
+  const markHtml = ui.renderToStaticMarkup(ui.createElement(ui.TodayMark))
+  assert.match(markHtml, /<svg[^>]*viewBox="0 0 24 24"/)
+  const mainSrc = readFileSync('src/main.tsx', 'utf8')
+  assert.match(mainSrc, /TodayMark/)
+  assert.doesNotMatch(mainSrc, /\bSun\b|\bMoon\b|Switch to light|Switch to dark/)
+  assert.match(mainSrc, /className="sidebar-foot-actions"/)
+  assert.match(mainSrc, /className="autosync-overlay"/)
 })

@@ -1,9 +1,12 @@
 import type {
+  AiProvider,
+  Provider,
   Subject,
   Lecture,
   Marker,
   MarkerKind,
   AppSettings,
+  ThemeMode,
   TimetableSlot,
   SyncStatus,
   ChatMessage,
@@ -26,8 +29,76 @@ export const providers = [
   { key: 'deepgram', name: 'Deepgram · Nova-3', note: 'Send audio in five-minute parts and the final part at Finish, with subject terms.' },
   { key: 'local_desktop', name: 'Local only', note: 'Keep audio here until you choose Transcribe now in a lecture.' },
 ] as const
+export interface ThemeMeta {
+  id: ThemeMode
+  name: string
+  tagline: string
+  mode: 'dark' | 'light'
+  swatches: [string, string, string, string]
+}
+export const THEMES: ThemeMeta[] = [
+  { id: 'dark', name: 'Woodland Dark', tagline: 'Original warm forest slate', mode: 'dark', swatches: ['#1c1f1d', '#242926', '#7fa884', '#c9a66b'] },
+  { id: 'light', name: 'Woodland Light', tagline: 'Original linen paper', mode: 'light', swatches: ['#f4f1ea', '#fbf9f4', '#3b6a4c', '#9c6e38'] },
+  { id: 'nord', name: 'Nord', tagline: 'Calm polar night & frost', mode: 'dark', swatches: ['#2e3440', '#3b4252', '#88c0d0', '#a3be8c'] },
+  { id: 'gruvbox', name: 'Gruvbox Material', tagline: 'Warm retro studio charcoal', mode: 'dark', swatches: ['#282828', '#3b3735', '#cc8b65', '#9dab70'] },
+  { id: 'everforest', name: 'Everforest', tagline: 'Soft sage & misty moss', mode: 'dark', swatches: ['#2d353b', '#3d484d', '#a7c080', '#dbbc7f'] },
+  { id: 'mist', name: 'Pine Mist', tagline: 'Serene Nordic daylight', mode: 'light', swatches: ['#eef2f3', '#f7f9fa', '#2d6a6a', '#3f6b4e'] },
+]
+export interface ProviderMeta<T extends Provider = Provider> {
+  id: T
+  name: string
+  detail: string
+}
+export const AI_PROVIDERS: ProviderMeta<AiProvider>[] = [
+  { id: 'openrouter', name: 'OpenRouter', detail: 'Multi-model routing · Tutor, briefs & vision' },
+  { id: 'google', name: 'Google AI Studio', detail: 'Gemini models · Direct API key' },
+  { id: 'openai', name: 'OpenAI', detail: 'GPT-4.1 & o4-mini · Direct API key' },
+  { id: 'anthropic', name: 'Anthropic', detail: 'Claude models · Direct API key' },
+  { id: 'groq', name: 'Groq', detail: 'Fast Llama & Qwen inference' },
+]
+export const KEY_PROVIDERS: ProviderMeta<Provider>[] = [
+  ...AI_PROVIDERS,
+  { id: 'deepgram', name: 'Deepgram', detail: 'Nova-3 · Lecture transcription' },
+]
+export interface ModelOption {
+  id: string
+  label: string
+  note: string
+  vision?: boolean
+}
+export const MODEL_CATALOG: Record<AiProvider, ModelOption[]> = {
+  openrouter: [
+    { id: 'deepseek/deepseek-v4.1-flash-1214', label: 'DeepSeek V4.1 Flash', note: 'Default · fast & affordable', vision: true },
+    { id: 'google/gemini-2.5-flash', label: 'Gemini 2.5 Flash', note: 'Fast reasoning & vision', vision: true },
+    { id: 'anthropic/claude-sonnet-4', label: 'Claude Sonnet 4', note: 'Strong explanations & diagrams', vision: true },
+    { id: 'openai/gpt-4.1-mini', label: 'GPT-4.1 Mini', note: 'Balanced speed & accuracy', vision: true },
+    { id: 'qwen/qwen2.5-vl-72b-instruct', label: 'Qwen 2.5 VL 72B', note: 'Math & whiteboard vision', vision: true },
+    { id: 'openrouter/free', label: 'OpenRouter Free', note: '$0 community routing' },
+  ],
+  google: [
+    { id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash', note: 'Default · fast & capable', vision: true },
+    { id: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro', note: 'Deep reasoning & vision', vision: true },
+    { id: 'gemini-2.0-flash', label: 'Gemini 2.0 Flash', note: 'Lightweight & fast', vision: true },
+  ],
+  openai: [
+    { id: 'gpt-4.1-mini', label: 'GPT-4.1 Mini', note: 'Default · fast & affordable', vision: true },
+    { id: 'gpt-4.1', label: 'GPT-4.1', note: 'Flagship reasoning & vision', vision: true },
+    { id: 'o4-mini', label: 'o4-mini', note: 'STEM & step-by-step reasoning', vision: true },
+  ],
+  anthropic: [
+    { id: 'claude-sonnet-4-20250514', label: 'Claude Sonnet 4', note: 'Default · clear explanations', vision: true },
+    { id: 'claude-3-7-sonnet-latest', label: 'Claude 3.7 Sonnet', note: 'Hybrid reasoning & vision', vision: true },
+    { id: 'claude-3-5-haiku-latest', label: 'Claude 3.5 Haiku', note: 'Fast & concise', vision: true },
+  ],
+  groq: [
+    { id: 'meta-llama/llama-4-scout-17b-16e-instruct', label: 'Llama 4 Scout 17B', note: 'Default · fast with vision', vision: true },
+    { id: 'llama-3.3-70b-versatile', label: 'Llama 3.3 70B', note: 'Strong general text tutor' },
+    { id: 'qwen-qwq-32b', label: 'Qwen QwQ 32B', note: 'Step-by-step reasoning' },
+  ],
+}
 export const defaultLanguage = 'pt-BR'
-export const defaultModel = 'openrouter/free'
+export const defaultAiProvider: AiProvider = 'openrouter'
+export const defaultModel = 'deepseek/deepseek-v4.1-flash-1214'
 export function uid() {
   const alphabet = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
   let t = Date.now(),
@@ -224,6 +295,7 @@ export function seed(): Library {
       theme: 'dark',
       transcriptionProvider: 'deepgram',
       transcriptionLanguage: defaultLanguage,
+      tutorProvider: defaultAiProvider,
       tutorModel: defaultModel,
       openaiKeyConfigured: false,
       groqKeyConfigured: false,

@@ -1,6 +1,6 @@
 [package]
 name = "moose"
-version = "0.5.0"
+version = "0.6.0"
 description = "moose study library"
 publish = false
 edition = "2024"

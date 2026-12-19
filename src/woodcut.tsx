@@ -47,7 +47,7 @@ function paint(c: HTMLCanvasElement, theme: ThemeMode, scene: WoodlandScene, nar
   const g = c.getContext('2d', { willReadFrequently: true })!,
     w = 720,
     h = 290
-  const light = theme === 'light'
+  const light = theme === 'light' || theme === 'mist'
   const print = prints[scene]
   let seed: number = print.seed
   const rand = () => {
@@ -62,7 +62,7 @@ function paint(c: HTMLCanvasElement, theme: ThemeMode, scene: WoodlandScene, nar
   const [ink, wood, forest, stone, hill, slope, peak] = light ? print.day : print.night
   const reed = scene === 'moose' ? (light ? '#7e8564' : '#798363') : slope
   const gold = light ? '#bf815a' : '#d4a27f'
-  const line = light ? '#f0ede4' : scene === 'moose' ? '#aaa88a' : '#e4d8b9'
+  const line = light ? (theme === 'mist' ? '#eef2f3' : '#f0ede4') : scene === 'moose' ? '#aaa88a' : '#e4d8b9'
   function path(s: string, color: string, stroke = 0) {
     const p = new Path2D(s)
     if (stroke) {
@@ -526,6 +526,25 @@ export const Woodland = memo(function Woodland({
   return <canvas className={thumbnail ? undefined : 'woodland'} data-scene={scene} ref={ref} aria-hidden="true" />
 })
 
+export function TodayMark() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.9"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M3.5 17.5H20.5" />
+      <path d="M7.5 17.5a4.5 4.5 0 0 1 9 0" />
+      <path d="M12 6.5v2.2" />
+      <path d="M6.3 9.2l1.5 1.5" />
+      <path d="M17.7 9.2l-1.5 1.5" />
+    </svg>
+  )
+}
 export function Mark() {
   return (
     <svg
