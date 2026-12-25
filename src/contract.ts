@@ -120,6 +120,8 @@ export interface BackupSettings {
   transcriptionLanguage?: string;
 }
 
+export type BackTapSensitivity = 'low' | 'medium' | 'high';
+
 export interface AppSettings {
   tutorProvider?: AiProvider;
   tutorModel?: string;
@@ -127,6 +129,9 @@ export interface AppSettings {
   theme: ThemeMode;
   transcriptionProvider: TranscriptionProvider;
   autoBackup?: boolean;
+  backTapEnabled?: boolean;
+  backTapHaptics?: boolean;
+  backTapSensitivity?: BackTapSensitivity;
   lastSyncedBackupId?: string;
   lastSyncedBackupAt?: string;
   openaiKeyConfigured: boolean;

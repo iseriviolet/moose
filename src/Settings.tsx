@@ -14,7 +14,7 @@ import {
 import { languages } from './desktop'
 import { defaultCapabilities, providerKeys } from './native'
 import { Choice, Sheet, useStore } from './shared'
-import type { AiProvider, AppSettings, Provider } from './contract'
+import type { AiProvider, AppSettings, BackTapSensitivity, Provider } from './contract'
 
 function DeviceKeys() {
   const { keys, keyError, checkKeys, keyBusy, updateKeys, caps = defaultCapabilities } = useStore()
@@ -218,7 +218,7 @@ function ModelSettings({ set }: { set: (data: Partial<AppSettings>) => void }) {
 }
 
 export function Settings() {
-  const { db, change, modal, keys, locked, hasCode } = useStore()
+  const { db, change, modal, keys, locked, hasCode, caps = defaultCapabilities } = useStore()
   const [tab, select] = useState<'general' | 'keys' | 'sync'>(
     modal === 'sync' ? 'sync' : modal === 'keys' ? 'keys' : 'general',
   )
@@ -311,6 +311,49 @@ export function Settings() {
         </label>
       </div>
       <button type="button" className="text-link" onClick={() => switchTo('keys')}><KeyRound />{missingKeyNote}</button>
+      {caps.platform === 'android' && <>
+        <h3>Back-tap markers</h3>
+        <label className="auto-backup-card">
+          <input
+            type="checkbox"
+            checked={p.backTapEnabled !== false}
+            onChange={e => set({ backTapEnabled: e.target.checked })}
+          />
+          <span>
+            <strong>Tap back of phone while recording</strong>
+            <span className="fine">
+              1 tap: ? Confused · 2 taps: * Key concept · 3 taps: ! Exam hint. Works face up or face down.
+            </span>
+          </span>
+        </label>
+        {p.backTapEnabled !== false && <>
+          <label className="auto-backup-card">
+            <input
+              type="checkbox"
+              checked={p.backTapHaptics !== false}
+              onChange={e => set({ backTapHaptics: e.target.checked })}
+            />
+            <span>
+              <strong>Light vibration feedback</strong>
+              <span className="fine">
+                1, 2, or 3 short low-amplitude pulses when a tap registers. Turn off on hard desks if audible.
+              </span>
+            </span>
+          </label>
+          <div className="form">
+            <label>Tap sensitivity
+              <select
+                value={p.backTapSensitivity || 'medium'}
+                onChange={e => set({ backTapSensitivity: e.target.value as BackTapSensitivity })}
+              >
+                <option value="low">Low · Firmer tap (fewer desk bumps)</option>
+                <option value="medium">Medium · Balanced (default)</option>
+                <option value="high">High · Lighter tap (thick cases)</option>
+              </select>
+            </label>
+          </div>
+        </>}
+      </>}
       <ModelSettings set={set} />
     </> : tab === 'keys' ? <DeviceKeys /> : <DrivePanel guard={setGuarded} guardNotice={guardNotice} />}
   </Sheet>

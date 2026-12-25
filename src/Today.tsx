@@ -37,7 +37,7 @@ import {
 } from './model'
 import type { MarkerKind, RecordingStatus } from './contract'
 import { discardCloudWarning } from './desktop'
-import { syncRecordingNotification } from './androidBridge'
+import { backTapConfig, syncRecordingNotification } from './androidBridge'
 import { defaultCapabilities, problem } from './native'
 import {
   AddSubject,
@@ -315,6 +315,7 @@ function Capture() {
       active: true,
       elapsedSec: t,
       detail: `${meanings[kind]} at ${clock(t)}`,
+      ...backTapConfig(db.settings),
     })
   }
 

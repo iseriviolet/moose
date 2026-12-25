@@ -8,6 +8,7 @@ import { appCapabilities, bridge, defaultCapabilities, library, problem, provide
 import { saveImport, type PendingImport } from './imports'
 import {
   applyAndroidMarkers,
+  backTapConfig,
   clearAndroidMarkers,
   drainAndroidMarkers,
   stopRecordingNotification,
@@ -269,6 +270,7 @@ export function useWorkspace(initial: Library) {
           active: true,
           elapsedSec: 0,
           detail: cfg.transcribe ? cfg.language : 'Local',
+          ...backTapConfig(current().settings),
         })
         remember(await recorder.start({lectureId:id,...cfg}))
       } catch(e) {
@@ -331,6 +333,7 @@ export function useWorkspace(initial: Library) {
           active: false,
           elapsedSec: status.durationSec,
           detail: 'Paused',
+          ...backTapConfig(current().settings),
         })
         change(d=>d.session?.lecture.id===id ?
           {...d,session:{...d.session,elapsed:status.durationSec,runningSince:null}} : d)
@@ -341,6 +344,7 @@ export function useWorkspace(initial: Library) {
           active: true,
           elapsedSec: ss.elapsed,
           detail: ss.transcribe ? ss.language : 'Local',
+          ...backTapConfig(current().settings),
         })
         const status=await recorder.resume(id)
         remember(status)
@@ -350,6 +354,7 @@ export function useWorkspace(initial: Library) {
           active: true,
           elapsedSec: status.durationSec,
           detail: ss.transcribe ? ss.language : 'Local',
+          ...backTapConfig(current().settings),
         })
         change(d=>d.session?.lecture.id===id ?
           {...d,session:{...d.session,elapsed:status.durationSec,runningSince:null}} : d)

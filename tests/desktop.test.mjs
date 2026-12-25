@@ -561,6 +561,7 @@ test('patch-android configures Android 17 microphone foreground service, notific
   assert.match(once, /android\.permission\.FOREGROUND_SERVICE_MICROPHONE/)
   assert.match(once, /android\.permission\.POST_NOTIFICATIONS/)
   assert.match(once, /android\.permission\.WAKE_LOCK/)
+  assert.match(once, /android\.permission\.VIBRATE/)
   assert.match(once, /android\.hardware\.microphone/)
   assert.match(once, /android:name="\.RecordingService"/)
   assert.match(once, /android:exported="false"/)
@@ -576,6 +577,7 @@ test('patch-android configures Android 17 microphone foreground service, notific
   assert.match(patched, /Build\.VERSION_CODES\.TIRAMISU/)
   assert.match(patched, /override fun onWebViewCreate/)
   assert.match(patched, /addJavascriptInterface\(MooseAndroidBridge\(this\), "MooseAndroid"\)/)
+  assert.match(patched, /fun startRecordingServiceWithOptions/)
   assert.match(patched, /moose:android-markers/)
 
   const service = generateRecordingService('io.github.iseriviolet.moose')
@@ -585,9 +587,46 @@ test('patch-android configures Android 17 microphone foreground service, notific
   assert.match(service, /FLAG_IMMUTABLE/)
   assert.match(service, /PARTIAL_WAKE_LOCK/)
   assert.match(service, /ACTION_MARK/)
+  assert.match(service, /SensorEventListener/)
+  assert.match(service, /TYPE_LINEAR_ACCELERATION/)
+  assert.match(service, /TYPE_ACCELEROMETER/)
+  assert.match(service, /TYPE_GYROSCOPE/)
+  assert.match(service, /abs\(lz\)/)
+  assert.match(service, /triggerHapticFeedback/)
+  assert.match(service, /EXTRA_BACK_TAP_HAPTICS/)
+  assert.match(service, /EXTRA_BACK_TAP_SENSITIVITY/)
+  assert.match(service, /1 -> "confused"/)
+  assert.match(service, /2 -> "key_concept"/)
+  assert.match(service, /else -> "exam_hint"/)
   assert.match(service, /"confused"/)
   assert.match(service, /"exam_hint"/)
   assert.match(service, /"key_concept"/)
+})
+
+test('backTapConfig defaults to enabled with light haptics and medium sensitivity, and renders on Android only', () => {
+  assert.deepEqual(androidBridge.backTapConfig(), {
+    backTapEnabled: true,
+    backTapHaptics: true,
+    backTapSensitivity: 'medium',
+  })
+  assert.deepEqual(
+    androidBridge.backTapConfig({ backTapEnabled: false, backTapHaptics: false, backTapSensitivity: 'low' }),
+    { backTapEnabled: false, backTapHaptics: false, backTapSensitivity: 'low' },
+  )
+  const db = model.seed()
+  const render = (component, props = {}, overrides = {}) =>
+    ui.renderToStaticMarkup(
+      ui.createElement(
+        ui.Context.Provider,
+        { value: mockStore(db, overrides) },
+        ui.createElement(component, props),
+      ),
+    )
+  const androidSettings = render(ui.Settings, {}, { caps: { platform: 'android', capture: true, importTools: false } })
+  assert.match(androidSettings, /Back-tap markers/)
+  assert.match(androidSettings, /Light vibration feedback/)
+  const desktopSettings = render(ui.Settings, {}, { caps: { platform: 'windows', capture: true, importTools: true } })
+  assert.doesNotMatch(desktopSettings, /Back-tap markers/)
 })
 
 test('applyAndroidMarkers appends notification markers with exact timestamps and ignores empty sessions', () => {

@@ -8,6 +8,7 @@ const MANIFEST_PERMISSIONS = [
   ['android.permission.FOREGROUND_SERVICE_MICROPHONE', '<uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />'],
   ['android.permission.POST_NOTIFICATIONS', '<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />'],
   ['android.permission.WAKE_LOCK', '<uses-permission android:name="android.permission.WAKE_LOCK" />'],
+  ['android.permission.VIBRATE', '<uses-permission android:name="android.permission.VIBRATE" />'],
   ['android.hardware.microphone', '<uses-feature android:name="android.hardware.microphone" android:required="false" />'],
 ]
 
@@ -54,32 +55,76 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.PowerManager
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import org.json.JSONArray
 import org.json.JSONObject
+import kotlin.math.abs
+import kotlin.math.sqrt
 
-class RecordingService : Service() {
+class RecordingService : Service(), SensorEventListener {
   private var wakeLock: PowerManager.WakeLock? = null
+  private var sensorManager: SensorManager? = null
+  private var accelSensor: Sensor? = null
+  private var usingLinearAccel: Boolean = false
+  private var gyroSensor: Sensor? = null
+  private var sensorsRegistered: Boolean = false
+  private val tapHandler = Handler(Looper.getMainLooper())
+  private val gravity = FloatArray(3)
+  private var gravityReady: Boolean = false
+  private var lastTapMs: Long = 0L
+  private var lastGyroSpikeMs: Long = 0L
+  private var ignoreSensorUntilMs: Long = 0L
+  private var tapCount: Int = 0
+  private var pendingTapElapsedSec: Double = 0.0
+  private var pendingTapAtMs: Long = 0L
+
   private var subjectName: String = "Lecture"
   private var isRecording: Boolean = true
   private var elapsedBaseMs: Long = 0L
   private var startedAtMs: Long = 0L
   private var detailText: String = ""
+  private var backTapEnabled: Boolean = true
+  private var backTapHaptics: Boolean = true
+  private var backTapSensitivity: String = "medium"
+
+  private val flushTapsRunnable = Runnable {
+    commitBackTap()
+  }
 
   override fun onBind(intent: Intent?): IBinder? = null
 
   override fun onCreate() {
     super.onCreate()
     createChannel()
+    sensorManager = getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+    val linear = sensorManager?.getDefaultSensor(Sensor.TYPE_LINEAR_ACCELERATION)
+    if (linear != null) {
+      accelSensor = linear
+      usingLinearAccel = true
+    } else {
+      accelSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+      usingLinearAccel = false
+    }
+    gyroSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_GYROSCOPE)
   }
 
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
     when (intent?.action) {
       ACTION_STOP -> {
+        unregisterBackTap()
         releaseWakeLock()
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
@@ -88,11 +133,7 @@ class RecordingService : Service() {
       ACTION_MARK -> {
         val kind = intent.getStringExtra(EXTRA_KIND).orEmpty()
         if (kind == "confused" || kind == "exam_hint" || kind == "key_concept") {
-          val elapsedSec = currentElapsedMs() / 1000.0
-          enqueueMarker(applicationContext, kind, System.currentTimeMillis(), elapsedSec)
-          detailText = "Marked \${markerLabel(kind)} at \${formatClock(elapsedSec)}"
-          refreshNotification()
-          onPendingMarkersChanged?.invoke()
+          recordMarker(kind, System.currentTimeMillis(), currentElapsedMs() / 1000.0, fromBackTap = false)
         }
         return START_NOT_STICKY
       }
@@ -106,6 +147,15 @@ class RecordingService : Service() {
         elapsedBaseMs = (intent?.getLongExtra(EXTRA_ELAPSED_MS, 0L) ?: 0L).coerceAtLeast(0L)
         startedAtMs = if (isRecording) System.currentTimeMillis() else 0L
         detailText = intent?.getStringExtra(EXTRA_DETAIL).orEmpty()
+        if (intent?.hasExtra(EXTRA_BACK_TAP) == true) {
+          backTapEnabled = intent.getBooleanExtra(EXTRA_BACK_TAP, true)
+        }
+        if (intent?.hasExtra(EXTRA_BACK_TAP_HAPTICS) == true) {
+          backTapHaptics = intent.getBooleanExtra(EXTRA_BACK_TAP_HAPTICS, true)
+        }
+        intent?.getStringExtra(EXTRA_BACK_TAP_SENSITIVITY)?.let { s ->
+          if (s == "low" || s == "medium" || s == "high") backTapSensitivity = s
+        }
         val notification = buildNotification()
         try {
           if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -114,19 +164,192 @@ class RecordingService : Service() {
             startForeground(NOTIFICATION_ID, notification)
           }
         } catch (_: SecurityException) {
+          unregisterBackTap()
           releaseWakeLock()
           stopSelf()
           return START_NOT_STICKY
         }
-        if (isRecording) acquireWakeLock() else releaseWakeLock()
+        if (isRecording) {
+          acquireWakeLock()
+          if (backTapEnabled) registerBackTap() else unregisterBackTap()
+        } else {
+          unregisterBackTap()
+          releaseWakeLock()
+        }
         return START_NOT_STICKY
       }
     }
   }
 
   override fun onDestroy() {
+    unregisterBackTap()
     releaseWakeLock()
     super.onDestroy()
+  }
+
+  private fun recordMarker(kind: String, atMs: Long, elapsedSec: Double, fromBackTap: Boolean) {
+    enqueueMarker(applicationContext, kind, atMs, elapsedSec)
+    val suffix = if (fromBackTap) " (back tap)" else ""
+    detailText = "Marked \${markerLabel(kind)} at \${formatClock(elapsedSec)}\$suffix"
+    refreshNotification()
+    onPendingMarkersChanged?.invoke()
+  }
+
+  private fun tapThreshold(): Float = when (backTapSensitivity) {
+    "low" -> 6.0f
+    "high" -> 2.8f
+    else -> 4.2f
+  }
+
+  private fun registerBackTap() {
+    if (sensorsRegistered) return
+    val sm = sensorManager ?: return
+    val accel = accelSensor ?: return
+    gravityReady = false
+    tapCount = 0
+    lastTapMs = 0L
+    ignoreSensorUntilMs = System.currentTimeMillis() + 500L
+    try {
+      sm.registerListener(this, accel, SensorManager.SENSOR_DELAY_GAME)
+      gyroSensor?.let { sm.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME) }
+      sensorsRegistered = true
+    } catch (_: RuntimeException) {
+      sensorsRegistered = false
+    }
+  }
+
+  private fun unregisterBackTap() {
+    tapHandler.removeCallbacks(flushTapsRunnable)
+    tapCount = 0
+    if (!sensorsRegistered) return
+    try {
+      sensorManager?.unregisterListener(this)
+    } catch (_: RuntimeException) {
+    } finally {
+      sensorsRegistered = false
+    }
+  }
+
+  override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {
+    // No-op
+  }
+
+  override fun onSensorChanged(event: SensorEvent?) {
+    if (!isRecording || !backTapEnabled || event == null) return
+    val now = System.currentTimeMillis()
+    if (event.sensor.type == Sensor.TYPE_GYROSCOPE) {
+      val gx = event.values[0]
+      val gy = event.values[1]
+      val gz = event.values[2]
+      val rot = sqrt(gx * gx + gy * gy + gz * gz)
+      if (rot > 2.2f) {
+        lastGyroSpikeMs = now
+      }
+      return
+    }
+
+    if (now < ignoreSensorUntilMs) return
+    if (now - lastGyroSpikeMs < 180L) return
+
+    val lx: Float
+    val ly: Float
+    val lz: Float
+    if (usingLinearAccel || event.sensor.type == Sensor.TYPE_LINEAR_ACCELERATION) {
+      lx = event.values[0]
+      ly = event.values[1]
+      lz = event.values[2]
+    } else if (event.sensor.type == Sensor.TYPE_ACCELEROMETER) {
+      val alpha = 0.85f
+      if (!gravityReady) {
+        gravity[0] = event.values[0]
+        gravity[1] = event.values[1]
+        gravity[2] = event.values[2]
+        gravityReady = true
+        return
+      }
+      gravity[0] = alpha * gravity[0] + (1f - alpha) * event.values[0]
+      gravity[1] = alpha * gravity[1] + (1f - alpha) * event.values[1]
+      gravity[2] = alpha * gravity[2] + (1f - alpha) * event.values[2]
+      lx = event.values[0] - gravity[0]
+      ly = event.values[1] - gravity[1]
+      lz = event.values[2] - gravity[2]
+    } else {
+      return
+    }
+
+    // abs(lz) handles both face-up and face-down orientations identically.
+    val absZ = abs(lz)
+    val xy = sqrt(lx * lx + ly * ly)
+    val threshold = tapThreshold()
+    if (absZ < threshold) return
+    if (xy > 1.0f && absZ < xy * 1.1f) return
+    if (now - lastTapMs < MIN_TAP_GAP_MS) return
+
+    lastTapMs = now
+    if (tapCount == 0) {
+      pendingTapElapsedSec = currentElapsedMs() / 1000.0
+      pendingTapAtMs = now
+    }
+    tapCount = (tapCount + 1).coerceAtMost(3)
+    tapHandler.removeCallbacks(flushTapsRunnable)
+    if (tapCount >= 3) {
+      commitBackTap()
+    } else {
+      tapHandler.postDelayed(flushTapsRunnable, MULTI_TAP_WINDOW_MS)
+    }
+  }
+
+  private fun commitBackTap() {
+    val count = tapCount
+    tapCount = 0
+    if (count <= 0 || !isRecording) return
+    val kind = when (count) {
+      1 -> "confused"
+      2 -> "key_concept"
+      else -> "exam_hint"
+    }
+    val now = System.currentTimeMillis()
+    ignoreSensorUntilMs = now + POST_FIRE_COOLDOWN_MS
+    recordMarker(kind, pendingTapAtMs.takeIf { it > 0L } ?: now, pendingTapElapsedSec, fromBackTap = true)
+    if (backTapHaptics) {
+      triggerHapticFeedback(count.coerceIn(1, 3))
+    }
+  }
+
+  private fun triggerHapticFeedback(pulses: Int) {
+    try {
+      val vibrator: Vibrator? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        val manager = getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
+        manager?.defaultVibrator
+      } else {
+        @Suppress("DEPRECATION")
+        getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+      }
+      if (vibrator == null || !vibrator.hasVibrator()) return
+      // Short, low-amplitude pulses so desk noise stays minimal.
+      val pulseMs = 18L
+      val gapMs = 90L
+      val timings = LongArray(pulses * 2) { idx ->
+        if (idx == 0) 0L else if (idx % 2 == 1) pulseMs else gapMs
+      }
+      val totalMs = timings.sum()
+      ignoreSensorUntilMs = maxOf(ignoreSensorUntilMs, System.currentTimeMillis() + totalMs + 220L)
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        val amplitudes = IntArray(pulses * 2) { idx ->
+          if (idx % 2 == 1) 90 else 0
+        }
+        val effect = if (vibrator.hasAmplitudeControl()) {
+          VibrationEffect.createWaveform(timings, amplitudes, -1)
+        } else {
+          VibrationEffect.createWaveform(timings, -1)
+        }
+        vibrator.vibrate(effect)
+      } else {
+        @Suppress("DEPRECATION")
+        vibrator.vibrate(timings, -1)
+      }
+    } catch (_: RuntimeException) {
+    }
   }
 
   private fun currentElapsedMs(): Long {
@@ -251,6 +474,12 @@ class RecordingService : Service() {
     const val EXTRA_ELAPSED_MS = "elapsed_ms"
     const val EXTRA_DETAIL = "detail"
     const val EXTRA_KIND = "kind"
+    const val EXTRA_BACK_TAP = "back_tap"
+    const val EXTRA_BACK_TAP_HAPTICS = "back_tap_haptics"
+    const val EXTRA_BACK_TAP_SENSITIVITY = "back_tap_sensitivity"
+    private const val MIN_TAP_GAP_MS = 140L
+    private const val MULTI_TAP_WINDOW_MS = 650L
+    private const val POST_FIRE_COOLDOWN_MS = 1000L
 
     private val markerLock = Any()
 
@@ -315,6 +544,19 @@ import androidx.core.content.ContextCompat
 class MooseAndroidBridge(private val activity: MainActivity) {
   @JavascriptInterface
   fun startRecordingService(subject: String, active: Boolean, elapsedSec: Double, detail: String) {
+    startRecordingServiceWithOptions(subject, active, elapsedSec, detail, true, true, "medium")
+  }
+
+  @JavascriptInterface
+  fun startRecordingServiceWithOptions(
+    subject: String,
+    active: Boolean,
+    elapsedSec: Double,
+    detail: String,
+    backTapEnabled: Boolean,
+    backTapHaptics: Boolean,
+    backTapSensitivity: String
+  ) {
     activity.runOnUiThread {
       if (ContextCompat.checkSelfPermission(activity, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
         ActivityCompat.requestPermissions(activity, arrayOf(Manifest.permission.RECORD_AUDIO), 1001)
@@ -326,6 +568,9 @@ class MooseAndroidBridge(private val activity: MainActivity) {
         putExtra(RecordingService.EXTRA_ACTIVE, active)
         putExtra(RecordingService.EXTRA_ELAPSED_MS, (elapsedSec * 1000.0).toLong().coerceAtLeast(0L))
         putExtra(RecordingService.EXTRA_DETAIL, detail)
+        putExtra(RecordingService.EXTRA_BACK_TAP, backTapEnabled)
+        putExtra(RecordingService.EXTRA_BACK_TAP_HAPTICS, backTapHaptics)
+        putExtra(RecordingService.EXTRA_BACK_TAP_SENSITIVITY, backTapSensitivity)
       }
       try {
         ContextCompat.startForegroundService(activity, intent)
